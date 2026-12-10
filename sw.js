@@ -1,9 +1,12 @@
 /* Service Worker — 网络优先（在线永远拿最新代码，离线才用缓存）。
    开发期最重要：避免旧 JS 被缓存导致"改了不生效"。AI 判题/对话是 POST，不经此。 */
-var CACHE = 'ai-kefu-v5';
+var CACHE = 'ai-kefu-v7-mixed';
 var ASSETS = [
   './', './index.html', './styles.css', './manifest.webmanifest', './icon.svg',
-  './js/data.js', './js/knowledge.js', './js/digest.js', './js/storage.js', './js/api.js', './js/app.js'
+  './js/data.js', './js/knowledge.js', './js/digest.js', './js/storage.js', './js/api.js', './js/app.js',
+  './vocabulary.html', './vocabulary.css', './js/vocabulary-data.js',
+  './js/vocabulary-exercises.js', './js/vocabulary-engine.js', './js/vocabulary-app.js',
+  './vocabulary.webmanifest', './assets/vocabulary-180.png', './assets/vocabulary-192.png', './assets/vocabulary-512.png'
 ];
 
 self.addEventListener('install', function (e) {
@@ -15,7 +18,7 @@ self.addEventListener('install', function (e) {
 self.addEventListener('activate', function (e) {
   e.waitUntil(
     caches.keys().then(function (keys) {
-      return Promise.all(keys.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); }));
+      return Promise.all(keys.filter(function (k) { return k.indexOf('ai-kefu-') === 0 && k !== CACHE; }).map(function (k) { return caches.delete(k); }));
     }).then(function () { return self.clients.claim(); })
   );
 });

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#174f46">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="周末单词">
+  <link rel="manifest" href="vocabulary.webmanifest">
+  <link rel="apple-touch-icon" href="assets/vocabulary-180.png">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="vocabulary.css">
+  <title>周末单词 · AI课辅</title>
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="vocabulary.html"><span class="brand-mark">Aa</span><span>周末单词<small>WEEKEND ENGLISH</small></span></a><a class="back-link" href="index.html#book">返回 AI 课辅 ↗</a></header>
+  <nav class="main-nav" aria-label="学习导航"><button data-view="select" class="active">开始训练</button><button data-view="words">单元词表</button><button data-view="mistakes">待巩固词 <span id="weak-count">0</span></button><button data-view="report">记录与设置</button></nav>
+  <main id="vocab-app"></main>
+  <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+  <footer>自动保存到本机 · 明天打开，继续上次练习 · 记录与设置中可备份或重置</footer>
+  <script src="js/vocabulary-data.js"></script>
+  <script src="js/vocabulary-exercises.js"></script>
+  <script src="js/vocabulary-engine.js"></script>
+  <script src="js/vocabulary-app.js"></script>
+</body>
+</html>

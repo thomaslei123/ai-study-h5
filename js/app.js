@@ -70,6 +70,7 @@
       state.bookSubject = subjects[0] ? subjects[0].id : 'math';
     }
     var h = '<header class="hd"><h1>📚 课本重点</h1></header><div class="page">';
+    h += '<a class="vocab-entry" href="vocabulary.html"><span><b>英语单词 · 周末训练</b><small>八年级上册 · 选单元 · 听说读写 · 错词复习</small></span><span>进入 →</span></a>';
     // 年级
     h += '<div class="chips">' + Data.GRADES.map(function (g) {
       return '<button class="chip' + (state.grade === g.id ? ' on' : '') + '" data-bg="' + g.id + '">' + g.name + '</button>';
@@ -137,6 +138,7 @@
   function viewHome() {
     var html = '<header class="hd"><h1>📷 作业分析</h1><span class="grade-pill" id="gradePill">' + Data.getGradeName(state.grade) + ' ▾</span></header>';
     html += '<div class="page">';
+    html += '<a class="vocab-entry" href="vocabulary.html"><span><b>英语单词 · 周末训练</b><small>自由选择单元，练习听说读写与应用</small></span><span>开始 →</span></a>';
 
     // 上传区（科目由 AI 自动识别，无需手选；可拍照判题，也可只输入文字分析）
     html += '<div class="card upload">';
@@ -420,7 +422,7 @@
       Store.saveSettings({ backendUrl: document.getElementById('backend').value.trim() }); toast('已保存');
     };
     document.getElementById('clearData').onclick = function () {
-      if (confirm('清空本机所有判题/错题数据？不可恢复。')) { localStorage.clear(); state.analysis = null; toast('已清空'); render(); }
+      if (confirm('清空本机所有判题/错题数据？不可恢复。单词训练记录将保留。')) { ['aikefu.settings', 'aikefu.analyses', 'aikefu.mistakes'].forEach(function (key) { localStorage.removeItem(key); }); state.analysis = null; toast('已清空'); render(); }
     };
   }
 

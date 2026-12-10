@@ -1,0 +1,16 @@
+{
+  "id": "./vocabulary.html",
+  "name": "周末单词 · AI课辅",
+  "short_name": "周末单词",
+  "description": "按教材单元练习听说读写，自动记录待巩固词",
+  "start_url": "./vocabulary.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f7f8f2",
+  "theme_color": "#174f46",
+  "icons": [
+    {"src": "assets/vocabulary-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+    {"src": "assets/vocabulary-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}

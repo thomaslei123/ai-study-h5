@@ -3,6 +3,8 @@
   --txt:#1d2330; --mut:#7a8295; --good:#22a06b; --bad:#e5484d; --warn:#f0a020;
   --tab-h:54px; --safe:env(safe-area-inset-bottom,0px);
 }
+.vocab-entry{display:flex;align-items:center;justify-content:space-between;gap:16px;text-decoration:none;background:#174f46;color:#fff;border-radius:14px;padding:18px 20px;margin:12px 0 18px;min-height:80px}
+.vocab-entry b{display:block;font-size:18px}.vocab-entry small{display:block;color:#dbe8c8;font-size:12px;margin-top:4px}.vocab-entry>span:last-child{white-space:nowrap;font-weight:600}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0}
 body{
