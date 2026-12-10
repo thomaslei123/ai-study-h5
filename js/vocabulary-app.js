@@ -73,7 +73,7 @@
     var h='<div class="setup-screen"><div class="compact-heading"><div><p class="eyebrow">WEEKEND PRACTICE</p><h1>选好范围，直接开练。</h1></div><span class="pill">听 · 写 · 用</span></div>';
     if(loadFailed)h+='<div class="hint-box">旧记录读取异常，请到学习记录导出检查。</div>';
     h+=resumeBanner()+'<div class="setup-grid"><div class="setup-main"><section class="panel scope-panel"><div class="panel-heading"><h2>当前教材与单元</h2><button data-action="open-picker" aria-haspopup="dialog">更改选择</button></div>'+scopeSummary(db.prefs)+'</section>';
-    h+='<section class="panel setup-settings"><div class="setting-row"><label class="field-label">训练方式<select id="mode">'+Object.keys(E.MODES).map(function(k){return '<option value="'+k+'" '+(db.prefs.mode===k?'selected':'')+'>'+E.MODES[k]+'</option>';}).join('')+'</select></label><label class="field-label">每组词量<select id="batch">'+[6,10,15,20].map(function(n){return '<option '+(db.prefs.batch===n?'selected':'')+'>'+n+' 个词</option>';}).join('')+'</select></label></div>';
+    h+='<section class="panel setup-settings"><div class="setting-row"><label class="field-label">训练方式<select id="mode">'+Object.keys(E.MODES).map(function(k){return '<option value="'+k+'" '+(db.prefs.mode===k?'selected':'')+'>'+E.MODES[k]+'</option>';}).join('')+'</select></label><label class="field-label">每组词量<select id="batch">'+E.BATCH_SIZES.map(function(n){return '<option value="'+n+'" '+(db.prefs.batch===n?'selected':'')+'>'+n+' 个词</option>';}).join('')+'</select></label></div>';
     h+='<div class="check-settings"><label class="setting"><input id="random" type="checkbox" '+(db.prefs.random?'checked':'')+'>随机打乱单词顺序</label><label class="setting"><input id="core" type="checkbox" '+(db.prefs.core?'checked':'')+'>只练重点词</label><label class="setting"><input id="extras" type="checkbox" '+(db.prefs.extras?'checked':'')+'>加入拓展词</label></div></section>';
     h+='<section class="mix-explainer"><div><b>'+(mixed?'同一个词，隔几题再见。':'专项练习，集中突破。')+'</b><p class="small muted">'+(mixed?'听过以后，穿插其他词，再回来拼写和应用。':'本轮只练所选题型；也可以随时切回混考。')+'</p></div>';
     if(mixed)h+='<div class="mix-sequence"><span>词 A · 听</span><i>其他词</i><span>词 A · 写</span><i>其他词</i><span>词 A · 用</span></div>';
@@ -235,7 +235,7 @@
   }
   function bind() {
     app.querySelectorAll('[data-action]').forEach(function(b){b.onclick=function(){action(b.dataset.action);};});
-    ['random','extras','core','mode','batch'].forEach(function(id){var el=document.getElementById(id);if(el)el.onchange=function(){if(change(function(n){n.prefs[id]=el.type==='checkbox'?el.checked:id==='batch'?Number(el.value):el.value;}))render();};});
+    ['random','extras','core','mode','batch'].forEach(function(id){var el=document.getElementById(id);if(el)el.onchange=function(){if(change(function(n){n.prefs[id]=el.type==='checkbox'?el.checked:id==='batch'?E.normalizeBatch(el.value):el.value;}))render();};});
     var se=document.getElementById('search');if(se)se.oninput=function(){var position=se.selectionStart;search=se.value;listPage=0;render();var newInput=document.getElementById('search');newInput.focus();try{newInput.setSelectionRange(position,position);}catch(err){}};
     var filter=document.getElementById('word-filter');if(filter)filter.onchange=function(){currentFilter=filter.value;listPage=0;render();};
     app.querySelectorAll('[data-speak]').forEach(function(b){b.onclick=function(){speak(byId[b.dataset.speak]);};});

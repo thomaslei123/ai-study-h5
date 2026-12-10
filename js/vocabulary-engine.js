@@ -3,6 +3,7 @@
   'use strict';
   var SKILLS = { read: '词义', listen: '听辨', write: '拼写', dictate: '听写', speak: '口语', use: '应用' };
   var ACTIVE_SKILLS = ['listen', 'write', 'dictate', 'use'];
+  var BATCH_SIZES = [6, 10, 15, 20];
   var MODES = { mixed: '混考 · 听、写、用', listen: '听 · 听音辨义', write: '写 · 看义拼写', dictate: '听写 · 听音拼写', use: '用 · 情境填空' };
   var FAIL = ['wrong', 'forgot', 'hinted', 'uncertain', 'manual'];
   function normalize(s) {
@@ -19,11 +20,17 @@
     return a;
   }
   function defaults(data) { return { books: [data.books[0].id], units: {}, random: false, extras: false, core: false, mode: 'mixed', batch: 6, version: 2 }; }
+  function normalizeBatch(value) {
+    var size = Number(value);
+    return BATCH_SIZES.indexOf(size) >= 0 ? size : 6;
+  }
   function upgrade(data, db) {
     if (db.prefs.version !== 2) { db.prefs.mode = 'mixed'; db.prefs.batch = 6; db.prefs.version = 2; }
     if (!MODES[db.prefs.mode]) db.prefs.mode = 'mixed';
+    db.prefs.batch = normalizeBatch(db.prefs.batch);
     function session(s) {
       if (!s) return;
+      s.prefs.batch = normalizeBatch(s.prefs.batch);
       s.tasks.forEach(function(t) { if (t.skill === 'read' || t.skill === 'speak') t.skill = 'listen'; });
       if (s.prefs.mode === 'read' || s.prefs.mode === 'speak') s.prefs.mode = 'listen';
       session(s.returnSession);
@@ -97,9 +104,11 @@
     return tasks;
   }
   function roundEnd(session, start) {
-    return (session.roundEnds || []).find(function(end) { return end > start; }) || Math.min(start+session.prefs.batch,session.tasks.length);
+    return (session.roundEnds || []).find(function(end) { return end > start; }) || Math.min(start+normalizeBatch(session.prefs.batch),session.tasks.length);
   }
   function makeSession(entries, prefs, kind, events, exercises, now) {
+    // Stored settings and callers must never give the grouping loop a zero/invalid step.
+    prefs = Object.assign({}, prefs, { batch:normalizeBatch(prefs.batch) });
     var tasks = [], ends = [], skill = prefs.mode, status = states(events);
     var ordered = prefs.random ? shuffle(entries) : entries.slice();
     if (kind === 'review') {
@@ -130,7 +139,7 @@
     });
     return raw.events.map(function(e){return {id:e.id,entryId:e.entryId,skill:e.skill,result:e.result,at:e.at,answer:e.answer,source:e.source==='self'?'self':'rule'};});
   }
-  var api = { SKILLS:SKILLS, ACTIVE_SKILLS:ACTIVE_SKILLS, MODES:MODES, upgrade:upgrade, mixedTasks:mixedTasks, roundEnd:roundEnd, FAIL:FAIL, uid:uid, normalize:normalize, shuffle:shuffle, defaults:defaults, selection:selection,
+  var api = { SKILLS:SKILLS, ACTIVE_SKILLS:ACTIVE_SKILLS, BATCH_SIZES:BATCH_SIZES, normalizeBatch:normalizeBatch, MODES:MODES, upgrade:upgrade, mixedTasks:mixedTasks, roundEnd:roundEnd, FAIL:FAIL, uid:uid, normalize:normalize, shuffle:shuffle, defaults:defaults, selection:selection,
     check:check, day:day, reviewDate:reviewDate, states:states, makeSession:makeSession, validateBackup:validateBackup };
   root.VocabEngine = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
