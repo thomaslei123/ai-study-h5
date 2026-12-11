@@ -151,7 +151,7 @@ test('688 collection includes expansions, opens original detail and starts only 
   assert.deepEqual(result.days,[2]);assert.ok(result.skills.includes('use'));assert.ok(result.skills.includes('read'));
 });
 
-test('desktop, tablet and phone play the same MP3 with normal speed and preserve pitch in slow mode',{timeout:60000},async t=>{
+test('optional backup recordings play on desktop, tablet and phone and preserve pitch in slow mode',{timeout:60000},async t=>{
   const files=[];
   for(const viewport of [{width:1180,height:820},{width:820,height:1180},{width:390,height:844}])await t.test(viewport.width+' px',async t=>{
     const context=await browser.newContext({viewport,serviceWorkers:'block',hasTouch:viewport.width!==1180});t.after(()=>context.close());
@@ -162,7 +162,7 @@ test('desktop, tablet and phone play the same MP3 with normal speed and preserve
     });
     await page.goto(base);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-    await page.locator('#open-audio').click();await page.locator('#audio-test').click();
+    await page.locator('#open-audio').click();await page.locator('#audio-source').selectOption('shared');await page.locator('#audio-rate').selectOption('1');await page.locator('#audio-test').click();
     await page.waitForFunction(()=>window.__lastAudio&&window.__lastAudio.currentTime>0);
     const audio=await page.evaluate(()=>({src:__lastAudio.currentSrc,rate:__lastAudio.playbackRate,pitch:__lastAudio.preservesPitch,duration:__lastAudio.duration}));
     assert.equal(audio.rate,1);assert.equal(audio.pitch,true);assert.ok(audio.duration>.2);files.push(audio.src);
@@ -178,6 +178,7 @@ test('desktop, tablet and phone play the same MP3 with normal speed and preserve
 
 test('audio load failure leaves the listening question and progress untouched',{timeout:20000},async t=>{
   const page=await pageFor(t);await page.route('**/assets/word-audio/**',route=>route.abort());
+  await page.locator('#open-audio').click();await page.locator('#audio-source').selectOption('shared');await page.locator('[data-close-audio]').click();
   await page.getByRole('button',{name:'开始混考 →',exact:true}).click();
   await page.getByRole('button',{name:'▶ 播放题目',exact:true}).click();
   await page.waitForFunction(()=>!document.getElementById('notice').hidden&&/音频/.test(document.getElementById('notice').textContent));
@@ -196,6 +197,75 @@ test('service worker serves MP3 byte ranges online and offline without depending
   });
   const online=await check();assert.equal(online.status,206);assert.equal(online.bytes.length,32);assert.match(online.range,/^bytes 0-31\/\d+$/);
   await context.setOffline(true);assert.deepEqual(await check(),online);
-  await page.reload();await page.locator('#open-audio').click();await page.locator('#audio-test').click();
+  await page.reload();await page.locator('#open-audio').click();await page.locator('#audio-source').selectOption('shared');await page.locator('#audio-rate').selectOption('1');await page.locator('#audio-test').click();
   await page.waitForFunction(()=>/正在播放|播放完成/.test(document.getElementById('audio-status').textContent));
+});
+
+// This harness verifies voice routing and lifecycle, not subjective sound quality.
+async function speechPage(t,initialVoices){
+  const context=await browser.newContext({serviceWorkers:'block',viewport:{width:390,height:844}});t.after(()=>context.close());
+  await context.addInitScript(voices=>{
+    window.__voices=voices;window.__spoken=[];window.__cancels=0;
+    const synth=new EventTarget();
+    synth.getVoices=()=>window.__voices;synth.cancel=()=>{window.__cancels++;};synth.resume=()=>{};
+    synth.speak=u=>{window.__spoken.push(u);u.onstart?.();};
+    Object.defineProperty(window,'speechSynthesis',{value:synth});
+    window.SpeechSynthesisUtterance=class{constructor(text){this.text=text;}};
+  },initialVoices||[
+    {name:'Microsoft Zira Desktop',lang:'en-US',voiceURI:'zira'},
+    {name:'Original English UK',lang:'en-GB',voiceURI:'original-uk'},
+    {name:'Enhanced Natural English UK',lang:'en-GB',voiceURI:'natural-uk'}
+  ]);
+  const page=await context.newPage();page.setDefaultTimeout(5000);const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));
+  await page.goto(base);return page;
+}
+
+test('default playback restores the historical first British voice and 0.82 speed, with no MP3 request',async t=>{
+  const page=await speechPage(t);const mp3=[];page.on('request',r=>{if(r.url().endsWith('.mp3'))mp3.push(r.url());});
+  await page.locator('#open-audio').click();
+  assert.equal(await page.locator('#audio-source').inputValue(),'system');
+  assert.equal(await page.locator('#audio-rate').inputValue(),'0.82');
+  await page.locator('#audio-test').click();
+  assert.deepEqual(await page.evaluate(()=>{const u=__spoken.at(-1);return {voice:u.voice.voiceURI,rate:u.rate,lang:u.lang,text:u.text};}),{voice:'original-uk',rate:.82,lang:'en-GB',text:'important'});
+  assert.match(await page.locator('#audio-status').innerText(),/Original English UK/);assert.deepEqual(mp3,[]);
+  await page.locator('#audio-voice').selectOption('enhanced');await page.locator('#audio-rate').selectOption('1');await page.locator('#audio-test').click();
+  assert.deepEqual(await page.evaluate(()=>({voice:__spoken.at(-1).voice.voiceURI,rate:__spoken.at(-1).rate})),{voice:'natural-uk',rate:1});
+  await page.reload();await page.locator('#open-audio').click();assert.equal(await page.locator('#audio-voice').inputValue(),'enhanced');assert.equal(await page.locator('#audio-rate').inputValue(),'1');
+});
+
+test('last release recording settings migrate without changing saved answers, tasks, drafts or textbooks',async t=>{
+  const page=await speechPage(t);
+  const before=await page.evaluate(key=>{
+    const prefs=VocabEngine.defaults(VOCAB_DATA);prefs.audio={source:'shared',rate:.85};prefs.books=['junior-688'];prefs.units={'junior-688':[2]};
+    const session=VocabEngine.makeSession(VocabEngine.selection(VOCAB_DATA,prefs),prefs,'normal',[],VOCAB_EXERCISES);session.index=3;session.draft='spelling draft';
+    const events=[{id:'preserved-event',entryId:session.tasks[0].entryId,skill:'write',result:'wrong',answer:'previous',at:Date.now()}];
+    localStorage.setItem(key,JSON.stringify({revision:5,prefs,session,events}));return {prefs,session,events};
+  },KEY);
+  await page.reload();await page.locator('#open-audio').click();
+  assert.equal(await page.locator('#audio-source').inputValue(),'system');assert.equal(await page.locator('#audio-rate').inputValue(),'0.82');
+  await page.locator('#audio-voice').selectOption('original-uk');
+  const after=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),KEY);
+  assert.ok(after.session.savedAt>=before.session.createdAt);delete after.session.savedAt;
+  assert.deepEqual(after.session,before.session);assert.deepEqual(after.events,before.events);assert.deepEqual(after.prefs.books,before.prefs.books);assert.deepEqual(after.prefs.units,before.prefs.units);
+  assert.equal(after.prefs.audio.version,2);assert.equal(after.prefs.audio.source,'system');
+});
+
+test('delayed voice lists play via en-GB immediately and refresh the selector without interrupting playback',async t=>{
+  const page=await speechPage(t,[]);await page.locator('#open-audio').click();await page.locator('#audio-test').click();
+  assert.deepEqual(await page.evaluate(()=>({lang:__spoken[0].lang,voice:__spoken[0].voice,count:__spoken.length})),{lang:'en-GB',voice:null,count:1});
+  const cancels=await page.evaluate(()=>__cancels);
+  await page.evaluate(()=>{__voices=[{name:'Samantha Enhanced',lang:'en-US',voiceURI:'samantha'}];speechSynthesis.dispatchEvent(new Event('voiceschanged'));});
+  assert.equal(await page.locator('#audio-voice option[value="samantha"]').count(),1);
+  assert.equal(await page.evaluate(()=>__cancels),cancels);assert.equal(await page.evaluate(()=>__spoken.length),1);
+  await page.locator('#audio-voice').selectOption('samantha');await page.locator('#audio-test').click();
+  assert.equal(await page.evaluate(()=>__spoken.at(-1).voice.voiceURI),'samantha');
+});
+
+test('unavailable English voice cannot silently select Chinese speech or add a learning error',async t=>{
+  const page=await speechPage(t,[{name:'中文',lang:'zh-CN',voiceURI:'chinese'}]);
+  await page.getByRole('button',{name:'开始混考 →',exact:true}).click();await page.locator('[data-speak]').click();
+  assert.match(await page.locator('#notice').innerText(),/未提供英语音色/);
+  assert.equal(await page.evaluate(()=>__spoken.length),0);
+  const saved=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),KEY);assert.equal(saved.session.index,0);assert.equal(saved.events.length,0);
 });

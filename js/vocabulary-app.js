@@ -44,6 +44,7 @@
       .map(function(e){var b=D.books.find(function(b){return b.id===e.bookId;});return b.grade+b.volume+' · '+unitLabel(e.bookId,e.unit);}).join('、');
   }
   function countWeak() { return Object.values(E.states(db.events)).filter(function(s){return s.weak && E.ACTIVE_SKILLS.includes(s.skill);}); }
+  db.prefs.audio=window.VocabAudio.preferences(db.prefs.audio);
   var audio=window.VocabAudio.create({files:window.VOCAB_AUDIO_FILES,preferences:function(){return db.prefs.audio;},error:function(message){notice(message,true);},status:function(message){var el=document.getElementById('audio-status');if(el)el.textContent=message;}});
   function stopMedia() { audio.stop(); }
   function go(next) { stopMedia(); view=next; search='';currentFilter='all';listPage=0;render();window.scrollTo(0,0); }
@@ -134,7 +135,7 @@
   }
   function wordsView() {
     var all=pool(true),status=E.states(db.events),list=all.filter(function(e){return (!search||(e.word+' '+e.meaning).toLowerCase().includes(search.toLowerCase()))&&(currentFilter!=='core'||e.core);});
-    return '<div class="library-screen">'+hero('单元词表',esc(scopeText())+' · 支持统一英语音频')+'<div class="toolbar"><input id="search" type="search" placeholder="搜索单词或中文意思" aria-label="搜索单词或中文意思" value="'+esc(search)+'"><select id="word-filter" aria-label="词表筛选"><option value="all">全部词条</option><option value="core" '+(currentFilter==='core'?'selected':'')+'>教材重点词</option></select><button class="primary" data-action="start">开始练习</button></div>'+paginated(list,function(e){return wordCard(e,status);})+'</div>';
+    return '<div class="library-screen">'+hero('单元词表',esc(scopeText())+' · 英语发音可在右上角切换')+'<div class="toolbar"><input id="search" type="search" placeholder="搜索单词或中文意思" aria-label="搜索单词或中文意思" value="'+esc(search)+'"><select id="word-filter" aria-label="词表筛选"><option value="all">全部词条</option><option value="core" '+(currentFilter==='core'?'selected':'')+'>教材重点词</option></select><button class="primary" data-action="start">开始练习</button></div>'+paginated(list,function(e){return wordCard(e,status);})+'</div>';
   }
   function mistakesView() {
     var all=pool(true),ids=new Set(all.map(function(e){return e.id;})),status=E.states(db.events),weak=countWeak().filter(function(s){return ids.has(s.entryId);});
@@ -243,15 +244,15 @@
   }
   function openAudioSettings() {
     var old=document.getElementById('audio-dialog');if(old)old.remove();
-    var prefs=db.prefs.audio||{},source=prefs.source==='system'?'system':'shared',voices=window.VocabAudio.englishVoices();
-    var h='<dialog id="audio-dialog" aria-labelledby="audio-title"><div class="picker-header"><h2 id="audio-title">声音设置</h2><button data-close-audio>关闭 ✕</button></div><div class="audio-settings"><label class="field-label">播放来源<select id="audio-source"><option value="shared" '+(source==='shared'?'selected':'')+'>统一英语音频 · 美音</option><option value="system" '+(source==='system'?'selected':'')+'>设备英语音色</option></select></label><label class="field-label">语速<select id="audio-rate"><option value="1" '+(prefs.rate!==.85?'selected':'')+'>正常（推荐）</option><option value="0.85" '+(prefs.rate===.85?'selected':'')+'>慢速 · 保持音调</option></select></label>';
-    if(source==='system')h+='<label class="field-label">英语音色<select id="audio-voice"><option value="">自动选择</option>'+voices.map(function(v){return '<option value="'+esc(v.voiceURI)+'" '+(prefs.voice===v.voiceURI?'selected':'')+'>'+esc(v.name+' · '+v.lang)+'</option>';}).join('')+'</select></label>';
-    h+='<p class="small muted">统一音频在手机、iPad 和电脑上使用同一份读音。首次播放需要联网，播放过的音频会尝试缓存供离线使用。设备音色由当前系统提供，音质可能不同。</p><div class="toolbar"><button class="primary" id="audio-test">▶ 试听 important</button><button id="audio-stop">停止播放</button></div><p id="audio-status" class="small" role="status">建议先用正常语速试听。</p></div></dialog>';
+    var prefs=window.VocabAudio.preferences(db.prefs.audio),source=prefs.source,voices=window.VocabAudio.englishVoices(),selectedVoice=window.VocabAudio.selectVoice(voices,prefs.voice);
+    var h='<dialog id="audio-dialog" aria-labelledby="audio-title"><div class="picker-header"><h2 id="audio-title">声音设置</h2><button data-close-audio>关闭 ✕</button></div><div class="audio-settings"><label class="field-label">播放来源<select id="audio-source"><option value="system" '+(source==='system'?'selected':'')+'>设备英语发音（已恢复）</option><option value="shared" '+(source==='shared'?'selected':'')+'>备用合成录音 · Zira</option></select></label><label class="field-label">语速<select id="audio-rate"><option value="0.82" '+(prefs.rate===.82?'selected':'')+'>原版语速（0.82 倍）</option><option value="1" '+(prefs.rate===1?'selected':'')+'>正常语速（1 倍）</option><option value="0.85" '+(prefs.rate===.85?'selected':'')+'>慢速 · 保持音调</option></select></label>';
+    if(source==='system')h+='<label class="field-label">英语音色<select id="audio-voice"><option value="" '+(!prefs.voice?'selected':'')+'>原版自动（优先英音）</option><option value="enhanced" '+(prefs.voice==='enhanced'?'selected':'')+'>优先自然 / 增强音色</option>'+voices.map(function(v){return '<option value="'+esc(v.voiceURI)+'" '+(prefs.voice===v.voiceURI?'selected':'')+'>'+esc(v.name+' · '+v.lang)+'</option>';}).join('')+'</select></label>';
+    h+='<p class="small muted">默认已恢复更新前的设备发音。手机若仍含混，可选择“优先自然 / 增强音色”和正常语速，再试听比较。备用录音为上次的 Zira 合成音，不再默认使用。</p><div class="toolbar"><button class="primary" id="audio-test">▶ 试听 important</button><button id="audio-stop">停止播放</button></div><p id="audio-status" class="small" role="status">'+esc(source==='system'?'当前音色：'+(selectedVoice?selectedVoice.name:'等待浏览器提供英语音色'):'当前来源：Zira 备用合成录音')+'</p></div></dialog>';
     document.body.insertAdjacentHTML('beforeend',h);var dialog=document.getElementById('audio-dialog');
     function close(){stopMedia();dialog.close();dialog.remove();document.getElementById('open-audio').focus();}
     dialog.querySelector('[data-close-audio]').onclick=close;
     dialog.addEventListener('cancel',function(ev){ev.preventDefault();close();});
-    ['source','rate','voice'].forEach(function(key){var el=document.getElementById('audio-'+key);if(el)el.onchange=function(){stopMedia();if(change(function(n){n.prefs.audio=n.prefs.audio||{};n.prefs.audio[key]=key==='rate'?Number(el.value):el.value;}))openAudioSettings();};});
+    ['source','rate','voice'].forEach(function(key){var el=document.getElementById('audio-'+key);if(el)el.onchange=function(){stopMedia();if(change(function(n){n.prefs.audio=window.VocabAudio.preferences(n.prefs.audio);n.prefs.audio[key]=key==='rate'?Number(el.value):el.value;}))openAudioSettings();};});
     document.getElementById('audio-test').onclick=function(){audio.play('important');};
     document.getElementById('audio-stop').onclick=function(){stopMedia();document.getElementById('audio-status').textContent='已停止';};
     dialog.showModal();
@@ -314,7 +315,10 @@
   document.querySelectorAll('button[data-view]').forEach(function(b){b.onclick=function(){go(b.dataset.view);};});
   document.getElementById('open-audio').onclick=openAudioSettings;
   if(window.speechSynthesis)window.speechSynthesis.addEventListener('voiceschanged',function(){
-    if(document.getElementById('audio-voice'))openAudioSettings();
+    var select=document.getElementById('audio-voice');if(!select)return;
+    var choice=select.value,prefs=window.VocabAudio.preferences(db.prefs.audio),voices=window.VocabAudio.englishVoices();
+    select.innerHTML='<option value="">原版自动（优先英音）</option><option value="enhanced">优先自然 / 增强音色</option>'+voices.map(function(v){return '<option value="'+esc(v.voiceURI)+'">'+esc(v.name+' · '+v.lang)+'</option>';}).join('');
+    select.value=Array.from(select.options).some(function(o){return o.value===choice;})?choice:(prefs.voice||'');
   });
   window.addEventListener('pagehide',stopMedia);
   document.addEventListener('visibilitychange',function(){if(document.hidden){stopMedia();if(view==='study')render();}});
