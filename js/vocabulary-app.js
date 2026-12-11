@@ -4,7 +4,7 @@
   var KEY = 'aikefu.vocabulary.v1', app = document.getElementById('vocab-app');
   var byId = {}; D.entries.forEach(function(e){byId[e.id]=e;});
   var db = { revision:0, prefs:E.defaults(D), events:[], session:null };
-  var view = 'select', search = '', currentFilter = 'all', noticeTimer, speechTimer;
+  var view = 'select', search = '', currentFilter = 'all', noticeTimer;
   var pickerOpen=false, pickerTab='units', listPage=0, reportTab='overview', historyPage=0;
   var loadFailed = false, storageFailed = false;
   try {
@@ -44,7 +44,8 @@
       .map(function(e){var b=D.books.find(function(b){return b.id===e.bookId;});return b.grade+b.volume+' · '+unitLabel(e.bookId,e.unit);}).join('、');
   }
   function countWeak() { return Object.values(E.states(db.events)).filter(function(s){return s.weak && E.ACTIVE_SKILLS.includes(s.skill);}); }
-  function stopMedia() { clearTimeout(speechTimer); if(window.speechSynthesis)window.speechSynthesis.cancel(); }
+  var audio=window.VocabAudio.create({files:window.VOCAB_AUDIO_FILES,preferences:function(){return db.prefs.audio;},error:function(message){notice(message,true);},status:function(message){var el=document.getElementById('audio-status');if(el)el.textContent=message;}});
+  function stopMedia() { audio.stop(); }
   function go(next) { stopMedia(); view=next; search='';currentFilter='all';listPage=0;render();window.scrollTo(0,0); }
   function navState() {
     document.querySelectorAll('button[data-view]').forEach(function(b){b.classList.toggle('active',b.dataset.view===view);});
@@ -73,10 +74,10 @@
   }
   function selectView() {
     var selected=pool(false),all=pool(true),mixed=db.prefs.mode==='mixed';
-    var eligible=db.prefs.mode==='use'?selected.filter(function(e){return X[e.word];}):selected;
-    var sample=eligible.slice(0,db.prefs.batch),useCount=sample.filter(function(e){return X[e.word];}).length;
+    var eligible=db.prefs.mode==='use'?selected.filter(function(e){return E.exercise(e,X);}):selected;
+    var sample=eligible.slice(0,db.prefs.batch),useCount=sample.filter(function(e){return E.exercise(e,X);}).length;
     var count=mixed?sample.length*3+useCount:sample.length;
-    if(mixed&&db.prefs.random){var totalUse=eligible.filter(function(e){return X[e.word];}).length,minUse=Math.max(0,sample.length-(eligible.length-totalUse)),maxUse=Math.min(sample.length,totalUse);count=minUse===maxUse?sample.length*3+minUse:(sample.length*3+minUse)+'–'+(sample.length*3+maxUse);}
+    if(mixed&&db.prefs.random){var totalUse=eligible.filter(function(e){return E.exercise(e,X);}).length,minUse=Math.max(0,sample.length-(eligible.length-totalUse)),maxUse=Math.min(sample.length,totalUse);count=minUse===maxUse?sample.length*3+minUse:(sample.length*3+minUse)+'–'+(sample.length*3+maxUse);}
     var h='<div class="setup-screen"><div class="compact-heading"><div><p class="eyebrow">WEEKEND PRACTICE</p><h1>选好范围，直接开练。</h1></div><span class="pill">听 · 读 · 写 · 用</span></div>';
     if(loadFailed)h+='<div class="hint-box">旧记录读取异常，请到学习记录导出检查。</div>';
     h+=resumeBanner()+'<div class="setup-grid"><div class="setup-main"><section class="panel scope-panel"><div class="panel-heading"><h2>当前教材与单元</h2><button data-action="open-picker" aria-haspopup="dialog">更改选择</button></div>'+scopeSummary(db.prefs)+'</section>';
@@ -100,7 +101,7 @@
         b.units.forEach(function(u){var checked=(db.prefs.units[b.id]||[]).includes(u.id);h+='<label class="unit'+(checked?' checked':'')+'"><input type="checkbox" data-unit="'+u.id+'" data-unit-book="'+b.id+'" '+(checked?'checked':'')+'><span><strong>'+esc(unitLabel(b.id,u.id))+'</strong><b>'+esc(u.title)+'</b></span></label>';});h+='</div>';
       });
     }
-    return h+'</div><div class="picker-footer"><span class="small muted">不选单元时，默认 Unit 1。支持多选。</span><button class="primary" data-picker-action="close">完成选择</button></div></dialog>';
+    return h+'</div><div class="picker-footer"><span class="small muted">不选单元时，默认 Unit 1 / Day 1。支持多选。</span><button class="primary" data-picker-action="close">完成选择</button></div></dialog>';
   }
   function openPicker() {
     pickerOpen=true;document.getElementById('scope-dialog')?.remove();
@@ -118,7 +119,7 @@
   function bindScope(root) {
     root.querySelectorAll('[data-action]').forEach(function(b){b.onclick=function(){action(b.dataset.action,b.dataset.scopeBook);};});
     root.querySelectorAll('[data-book]').forEach(function(b){b.onchange=function(){
-      var restored=false;if(change(function(n){n.prefs.books=b.checked?n.prefs.books.concat(b.dataset.book):n.prefs.books.filter(function(id){return id!==b.dataset.book;});if(!n.prefs.books.length){n.prefs.books=[D.books[0].id];restored=true;}})){render();openPicker();}
+      var restored=false;if(change(function(n){if(b.checked&&D.books.find(function(book){return book.id===b.dataset.book;}).defaultExtras)n.prefs.extras=true;n.prefs.books=b.checked?n.prefs.books.concat(b.dataset.book):n.prefs.books.filter(function(id){return id!==b.dataset.book;});if(!n.prefs.books.length){n.prefs.books=[D.books[0].id];restored=true;}})){render();openPicker();}
       if(restored)notice('已恢复默认教材：八年级上册。');
     };});
     root.querySelectorAll('[data-unit]').forEach(function(b){b.onchange=function(){var unit=b.dataset.unit,book=b.dataset.unitBook;if(change(function(n){var a=n.prefs.units[book]||[];n.prefs.units[book]=b.checked?a.concat(Number(unit)):a.filter(function(v){return v!==Number(unit);});})){render();openPicker();document.querySelector('[data-unit="'+unit+'"][data-unit-book="'+book+'"]')?.focus();}};});
@@ -129,11 +130,11 @@
   }
   function wordCard(e,status) {
     var weak=Object.values(status).filter(function(s){return s.entryId===e.id && s.weak && E.ACTIVE_SKILLS.includes(s.skill);});
-    return '<article class="word-card"><div class="word-head"><div><b>'+esc(e.word)+'</b><div class="phonetic">'+esc(e.phonetic)+'</div></div><button data-speak="'+e.id+'" aria-label="播放 '+esc(e.word)+'">听音</button></div><p>'+esc(e.meaning)+'</p><div class="word-meta"><span>'+esc(D.books.find(function(b){return b.id===e.bookId;}).grade+D.books.find(function(b){return b.id===e.bookId;}).volume+' · '+unitLabel(e.bookId,e.unit))+' · 教材 p.'+e.page+' '+(e.core?' · 重点':'')+(e.extra?' · 拓展':'')+'</span>'+(weak.length?'<span class="pill warn">待巩固：'+weak.map(function(s){return E.SKILLS[s.skill];}).join('、')+'</span>':'<button class="link" data-add="'+e.id+'">加入复习</button>')+'</div></article>';
+    return '<article class="word-card"><div class="word-head"><div><b>'+esc(e.word)+'</b><div class="phonetic">'+esc(e.phonetic)+'</div></div><button data-speak="'+e.id+'" aria-label="播放 '+esc(e.word)+'">听音</button></div><p>'+esc(e.meaning)+'</p><div class="word-meta"><span>'+esc(D.books.find(function(b){return b.id===e.bookId;}).grade+D.books.find(function(b){return b.id===e.bookId;}).volume+' · '+unitLabel(e.bookId,e.unit))+' · 教材 p.'+e.page+' '+(e.core?' · 重点':'')+(e.extra?' · 拓展':'')+'</span>'+((e.details||e.parentId)?'<button class="link" data-details="'+e.id+'">搭配与拓展</button>':'')+(weak.length?'<span class="pill warn">待巩固：'+weak.map(function(s){return E.SKILLS[s.skill];}).join('、')+'</span>':'<button class="link" data-add="'+e.id+'">加入复习</button>')+'</div></article>';
   }
   function wordsView() {
     var all=pool(true),status=E.states(db.events),list=all.filter(function(e){return (!search||(e.word+' '+e.meaning).toLowerCase().includes(search.toLowerCase()))&&(currentFilter!=='core'||e.core);});
-    return '<div class="library-screen">'+hero('单元词表',esc(scopeText())+' · 设备合成语音')+'<div class="toolbar"><input id="search" type="search" placeholder="搜索单词或中文意思" aria-label="搜索单词或中文意思" value="'+esc(search)+'"><select id="word-filter" aria-label="词表筛选"><option value="all">全部词条</option><option value="core" '+(currentFilter==='core'?'selected':'')+'>教材重点词</option></select><button class="primary" data-action="start">开始练习</button></div>'+paginated(list,function(e){return wordCard(e,status);})+'</div>';
+    return '<div class="library-screen">'+hero('单元词表',esc(scopeText())+' · 支持统一英语音频')+'<div class="toolbar"><input id="search" type="search" placeholder="搜索单词或中文意思" aria-label="搜索单词或中文意思" value="'+esc(search)+'"><select id="word-filter" aria-label="词表筛选"><option value="all">全部词条</option><option value="core" '+(currentFilter==='core'?'selected':'')+'>教材重点词</option></select><button class="primary" data-action="start">开始练习</button></div>'+paginated(list,function(e){return wordCard(e,status);})+'</div>';
   }
   function mistakesView() {
     var all=pool(true),ids=new Set(all.map(function(e){return e.id;})),status=E.states(db.events),weak=countWeak().filter(function(s){return ids.has(s.entryId);});
@@ -176,7 +177,7 @@
     if(!s)return '<div class="empty">先选择教材与单元。<button data-action="select">选择范围</button></div>';
     if(s.index>=s.roundEnd)return roundView(s);
     prepareOptions();s=db.session;
-    var t=current(),e=byId[t.entryId],ex=X[e.word],answer=s.answers.find(function(a){return a.index===s.index;});
+    var t=current(),e=byId[t.entryId],ex=E.exercise(e,X),answer=s.answers.find(function(a){return a.index===s.index;});
     var mixed=s.prefs.mode==='mixed'&&s.kind!=='review';
     var h='<div class="study-shell"><div class="study-top"><div><span class="pill">'+(mixed?'混考 · ':'')+E.SKILLS[t.skill]+'</span><b> '+esc(unitLabel(e.bookId,e.unit))+'</b><span class="study-position">本组 '+(s.index-s.roundStart+1)+' / '+(s.roundEnd-s.roundStart)+' 题</span></div><button data-action="pause">保存并暂停</button></div><div class="progress"><span style="width:'+Math.round((s.index-s.roundStart)/(s.roundEnd-s.roundStart)*100)+'%"></span></div><section class="panel question'+(s.revealed?' answered':'')+'">';
     if(s.revealed){
@@ -184,7 +185,7 @@
       h+='<div class="feedback'+(good?'':' wrong')+'" role="status"><h2>'+(good?'答对了。':'已加入待巩固。')+'</h2><div class="answer-word" lang="en">'+esc(t.skill==='use'?ex.answers[0]:e.word)+'</div><p>'+esc(e.meaning)+'</p>';
       if(answer&&answer.answer)h+='<p class="small muted">你的回答：'+esc(answer.answer)+'</p>';
       // Do not reveal the later application question during earlier listening/spelling tests.
-      if(t.skill==='use'&&ex)h+='<div class="example"><p lang="en">'+esc(ex.sentence.replace('____',ex.answers[0]))+'</p><p class="small muted">'+esc(ex.chinese)+' · 自编练习例句</p></div>';
+      if(t.skill==='use'&&ex)h+='<div class="example"><p lang="en">'+esc(ex.sentence.replace('____',ex.answers[0]))+'</p><p class="small muted">'+esc(ex.chinese)+' · '+esc(ex.source||'自编练习例句')+'</p></div>';
       h+='</div><div class="question-actions"><button data-speak="'+e.id+'">听正确读音</button>'+(good?'<button data-action="uncertain">还不确定</button>':'')+'<button class="primary" data-action="next">下一题 →</button></div>';
     }else{
       var prompts={read:'看一看，选择正确的意思',listen:'听一听，选择正确的意思',write:'根据中文，拼出单词或词组',dictate:'听一听，写出你听到的词',use:'把单词用到句子里'};
@@ -219,18 +220,41 @@
   function advance() {
     if(change(function(next){var s=next.session;s.index++;s.revealed=false;s.hint=false;s.hintEventId=null;s.optionIds=null;s.draft='';})){stopMedia();render();window.scrollTo(0,0);}
   }
-  function speak(e) {
-    if(!window.speechSynthesis || !window.SpeechSynthesisUtterance){notice('此浏览器未提供合成语音，可先练拼写和应用。',true);return;}
-    window.speechSynthesis.cancel();clearTimeout(speechTimer);
-    var text=e.word.replace(/\bsb\b/g,'somebody').replace(/\bsth\b/g,'something').replace(/[…()]/g,' ').replace(/\s+/g,' ');
-    var u=new SpeechSynthesisUtterance(text);u.lang='en-GB';u.rate=.82;
-    var voices=speechSynthesis.getVoices(),en=voices.filter(function(v){return /^en[-_]/i.test(v.lang);});
-    u.voice=en.find(function(v){return /^en[-_]GB/i.test(v.lang);})||en[0]||null;
-    if(voices.length && !en.length){notice('设备未提供英语声音，请在系统设置中添加英语语音。',true);return;}
-    u.onstart=function(){clearTimeout(speechTimer);};
-    u.onerror=function(ev){clearTimeout(speechTimer);if(ev.error!=='interrupted'&&ev.error!=='canceled')notice('语音播放失败。可以重试或跳过，不会记为答错。',true);};
-    speechTimer=setTimeout(function(){notice('未能开始播放，请检查设备音量与英语语音，或先练拼写、应用。',true);},6000);
-    speechSynthesis.speak(u);
+  function speak(e) { audio.play(e.word); }
+  function openDetails(entry) {
+    var e=entry.parentId?byId[entry.parentId]:entry,d=e.details;
+    if(!d)return;
+    var existing=document.getElementById('word-details');if(existing)existing.remove();
+    var children=D.entries.filter(function(item){return item.parentId===e.id;});
+    var h='<dialog id="word-details" aria-labelledby="details-title"><div class="picker-header"><h2 id="details-title">'+esc(e.word)+' · 原文学习卡</h2><button data-close-details>关闭 ✕</button></div><div class="detail-content"><p>'+esc(e.phonetic+' '+e.meaning)+'</p>';
+    if(d.collocation)h+='<section><h3>搭配</h3><p>'+esc(d.collocation)+'</p></section>';
+    if(d.expansion)h+='<section><h3>拓展</h3><p>'+esc(d.expansion)+'</p></section>';
+    h+='<section><h3>例句</h3><p lang="en">'+esc(d.example)+'</p><p class="muted">'+esc(d.chinese)+'</p></section><section class="detail-audio"><button data-detail-speak="'+e.id+'">听主词</button>';
+    children.forEach(function(item){h+='<button data-detail-speak="'+item.id+'">听 '+esc(item.word)+'</button>';});
+    h+='</section><p class="small muted">688 词 PDF · 第 '+e.sourceNumber+' 词 · Day '+e.unit+' · p.'+e.page+'。搭配与拓展已列入词表；勾选“加入拓展词”即可训练。</p>';
+    children.filter(function(item){return item.note;}).forEach(function(item){h+='<p class="small muted">'+esc(item.note)+'</p>';});
+    h+='</div></dialog>';document.body.insertAdjacentHTML('beforeend',h);
+    var dialog=document.getElementById('word-details');
+    function close(){stopMedia();dialog.close();dialog.remove();}
+    dialog.querySelector('[data-close-details]').onclick=close;
+    dialog.addEventListener('cancel',function(ev){ev.preventDefault();close();});
+    dialog.querySelectorAll('[data-detail-speak]').forEach(function(b){b.onclick=function(){speak(byId[b.dataset.detailSpeak]);};});
+    dialog.showModal();
+  }
+  function openAudioSettings() {
+    var old=document.getElementById('audio-dialog');if(old)old.remove();
+    var prefs=db.prefs.audio||{},source=prefs.source==='system'?'system':'shared',voices=window.VocabAudio.englishVoices();
+    var h='<dialog id="audio-dialog" aria-labelledby="audio-title"><div class="picker-header"><h2 id="audio-title">声音设置</h2><button data-close-audio>关闭 ✕</button></div><div class="audio-settings"><label class="field-label">播放来源<select id="audio-source"><option value="shared" '+(source==='shared'?'selected':'')+'>统一英语音频 · 美音</option><option value="system" '+(source==='system'?'selected':'')+'>设备英语音色</option></select></label><label class="field-label">语速<select id="audio-rate"><option value="1" '+(prefs.rate!==.85?'selected':'')+'>正常（推荐）</option><option value="0.85" '+(prefs.rate===.85?'selected':'')+'>慢速 · 保持音调</option></select></label>';
+    if(source==='system')h+='<label class="field-label">英语音色<select id="audio-voice"><option value="">自动选择</option>'+voices.map(function(v){return '<option value="'+esc(v.voiceURI)+'" '+(prefs.voice===v.voiceURI?'selected':'')+'>'+esc(v.name+' · '+v.lang)+'</option>';}).join('')+'</select></label>';
+    h+='<p class="small muted">统一音频在手机、iPad 和电脑上使用同一份读音。首次播放需要联网，播放过的音频会尝试缓存供离线使用。设备音色由当前系统提供，音质可能不同。</p><div class="toolbar"><button class="primary" id="audio-test">▶ 试听 important</button><button id="audio-stop">停止播放</button></div><p id="audio-status" class="small" role="status">建议先用正常语速试听。</p></div></dialog>';
+    document.body.insertAdjacentHTML('beforeend',h);var dialog=document.getElementById('audio-dialog');
+    function close(){stopMedia();dialog.close();dialog.remove();document.getElementById('open-audio').focus();}
+    dialog.querySelector('[data-close-audio]').onclick=close;
+    dialog.addEventListener('cancel',function(ev){ev.preventDefault();close();});
+    ['source','rate','voice'].forEach(function(key){var el=document.getElementById('audio-'+key);if(el)el.onchange=function(){stopMedia();if(change(function(n){n.prefs.audio=n.prefs.audio||{};n.prefs.audio[key]=key==='rate'?Number(el.value):el.value;}))openAudioSettings();};});
+    document.getElementById('audio-test').onclick=function(){audio.play('important');};
+    document.getElementById('audio-stop').onclick=function(){stopMedia();document.getElementById('audio-status').textContent='已停止';};
+    dialog.showModal();
   }
   function download(content,name) { var url=URL.createObjectURL(new Blob([content],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url);},1000); }
   async function importFile(file) {
@@ -245,10 +269,11 @@
     ['random','extras','core','mode','batch'].forEach(function(id){var el=document.getElementById(id);if(el)el.onchange=function(){if(change(function(n){n.prefs[id]=el.type==='checkbox'?el.checked:id==='batch'?E.normalizeBatch(el.value):el.value;}))render();};});
     var se=document.getElementById('search');if(se)se.oninput=function(){var position=se.selectionStart;search=se.value;listPage=0;render();var newInput=document.getElementById('search');newInput.focus();try{newInput.setSelectionRange(position,position);}catch(err){}};
     var filter=document.getElementById('word-filter');if(filter)filter.onchange=function(){currentFilter=filter.value;listPage=0;render();};
+    app.querySelectorAll('[data-details]').forEach(function(b){b.onclick=function(){openDetails(byId[b.dataset.details]);};});
     app.querySelectorAll('[data-speak]').forEach(function(b){b.onclick=function(){speak(byId[b.dataset.speak]);};});
     app.querySelectorAll('[data-add]').forEach(function(b){b.onclick=function(){var event={id:E.uid(),entryId:b.dataset.add,skill:'listen',result:'manual',answer:'',at:Date.now(),source:'rule'};if(change(function(n){n.events.push(event);})){render();notice('已加入听辨复习。其他薄弱项会在训练中分别记录。');}};});
     app.querySelectorAll('[data-answer-id]').forEach(function(b){b.onclick=function(){answer(b.dataset.answerId===current().entryId?'correct':'wrong',byId[b.dataset.answerId].meaning);};});
-    var form=document.getElementById('answer-form');if(form)form.onsubmit=function(ev){ev.preventDefault();var value=document.getElementById('answer').value;if(!value.trim()){notice('先输入答案，或点击“想不起来”。');return;}var t=current(),e=byId[t.entryId];answer(E.check(e,value,t.skill==='use'?X[e.word].answers:null)?'correct':'wrong',value);};
+    var form=document.getElementById('answer-form');if(form)form.onsubmit=function(ev){ev.preventDefault();var value=document.getElementById('answer').value;if(!value.trim()){notice('先输入答案，或点击“想不起来”。');return;}var t=current(),e=byId[t.entryId];answer(E.check(e,value,t.skill==='use'?E.exercise(e,X).answers:null)?'correct':'wrong',value);};
     var input=document.getElementById('answer');if(input)input.oninput=function(){change(function(n){n.session.draft=input.value;});};
     app.querySelectorAll('[data-page]').forEach(function(b){b.onclick=function(){listPage+=b.dataset.page==='next'?1:-1;render();};});
     app.querySelectorAll('[data-report]').forEach(function(b){b.onclick=function(){reportTab=b.dataset.report;render();};});
@@ -287,6 +312,10 @@
     if(a==='import'){document.getElementById('import-file').click();}
   }
   document.querySelectorAll('button[data-view]').forEach(function(b){b.onclick=function(){go(b.dataset.view);};});
+  document.getElementById('open-audio').onclick=openAudioSettings;
+  if(window.speechSynthesis)window.speechSynthesis.addEventListener('voiceschanged',function(){
+    if(document.getElementById('audio-voice'))openAudioSettings();
+  });
   window.addEventListener('pagehide',stopMedia);
   document.addEventListener('visibilitychange',function(){if(document.hidden){stopMedia();if(view==='study')render();}});
   window.addEventListener('storage',function(ev){if(ev.key===KEY){stopMedia();try{var update=JSON.parse(ev.newValue);if(update){E.validateBackup({format:'weekend-vocab-v1',events:update.events},D);db=E.upgrade(D,update);go('select');notice('已载入另一个页面保存的最新记录。');}else{notice('记录已被其他页面清除，请刷新。',true);}}catch(err){notice('另一个页面的记录无法读取，请刷新检查。',true);}}});

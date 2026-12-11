@@ -13,7 +13,7 @@
   <title>周末单词 · AI课辅</title>
 </head>
 <body>
-  <header class="topbar"><a class="brand" href="vocabulary.html"><span class="brand-mark">Aa</span><span>周末单词<small>WEEKEND ENGLISH</small></span></a><a class="back-link" href="index.html#book">返回 AI 课辅 ↗</a></header>
+  <header class="topbar"><a class="brand" href="vocabulary.html"><span class="brand-mark">Aa</span><span>周末单词<small>WEEKEND ENGLISH</small></span></a><div class="top-actions"><button id="open-audio" aria-haspopup="dialog">声音</button><a class="back-link" href="index.html#book">返回 AI 课辅 ↗</a></div></header>
   <nav class="main-nav" aria-label="学习导航"><button data-view="select" class="active">开始训练</button><button data-view="words">单元词表</button><button data-view="mistakes">待巩固词 <span id="weak-count">0</span></button><button data-view="report">记录与设置</button></nav>
   <main id="vocab-app"></main>
   <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
@@ -21,7 +21,10 @@
   <script src="js/vocabulary-data.js"></script>
   <script src="js/vocabulary-extra-data.js?v=20261211-grades"></script>
   <script src="js/vocabulary-exercises.js"></script>
-  <script src="js/vocabulary-engine.js?v=20261211-grades"></script>
-  <script src="js/vocabulary-app.js?v=20261211-grades"></script>
+  <script src="js/vocabulary-688-data.js?v=20261211-audio"></script>
+  <script src="js/vocabulary-audio-data.js?v=20261211-audio"></script>
+  <script src="js/vocabulary-audio.js?v=20261211-audio"></script>
+  <script src="js/vocabulary-engine.js?v=20261211-audio"></script>
+  <script src="js/vocabulary-app.js?v=20261211-audio"></script>
 </body>
 </html>

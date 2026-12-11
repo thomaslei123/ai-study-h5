@@ -83,10 +83,11 @@
     });
     return out;
   }
+  function exercise(entry, exercises) { return exercises[entry.id] || exercises[entry.word]; }
   function mixedTasks(entries, exercises) {
     var tasks = [], lastSkill = null;
     var queue = entries.map(function(e, i) { return { entry:e, order:i, stage:0, last:-100,
-      skills: exercises[e.word] ? ['listen','write','read','use'] : ['listen','write','read'] }; });
+      skills: exercise(e, exercises) ? ['listen','write','read','use'] : ['listen','write','read'] }; });
     while (queue.some(function(q) { return q.stage < q.skills.length; })) {
       var pending = queue.filter(function(q) { return q.stage < q.skills.length; });
       // Leave at least two other questions between appearances whenever the group allows it.
@@ -113,7 +114,7 @@
     if (kind === 'review') {
       ordered.forEach(function (e) {
         ACTIVE_SKILLS.forEach(function (s) { var st = status[e.id+':'+s];
-          if (st && st.weak && (s !== 'use' || exercises[e.word])) tasks.push({ entryId:e.id, skill:s });
+          if (st && st.weak && (s !== 'use' || exercise(e, exercises))) tasks.push({ entryId:e.id, skill:s });
         });
       });
       if (prefs.random) tasks = shuffle(tasks);
@@ -123,7 +124,7 @@
         ends.push(tasks.length);
       }
     } else {
-      ordered.forEach(function (e) { if (ACTIVE_SKILLS.indexOf(skill)>=0 && (skill !== 'use' || exercises[e.word])) tasks.push({ entryId:e.id, skill:skill }); });
+      ordered.forEach(function (e) { if (ACTIVE_SKILLS.indexOf(skill)>=0 && (skill !== 'use' || exercise(e, exercises))) tasks.push({ entryId:e.id, skill:skill }); });
     }
     return { id:uid(), createdAt:now || Date.now(), kind:kind, prefs:JSON.parse(JSON.stringify(prefs)), tasks:tasks,
       roundEnds:ends, index:0, roundStart:0, roundEnd:ends[0] || Math.min(prefs.batch,tasks.length), answers:[], hint:false, revealed:false, optionIds:null };
@@ -138,7 +139,7 @@
     });
     return raw.events.map(function(e){return {id:e.id,entryId:e.entryId,skill:e.skill,result:e.result,at:e.at,answer:e.answer,source:e.source==='self'?'self':'rule'};});
   }
-  var api = { SKILLS:SKILLS, ACTIVE_SKILLS:ACTIVE_SKILLS, BATCH_SIZES:BATCH_SIZES, normalizeBatch:normalizeBatch, MODES:MODES, upgrade:upgrade, mixedTasks:mixedTasks, roundEnd:roundEnd, FAIL:FAIL, uid:uid, normalize:normalize, shuffle:shuffle, defaults:defaults, selection:selection,
+  var api = { SKILLS:SKILLS, ACTIVE_SKILLS:ACTIVE_SKILLS, BATCH_SIZES:BATCH_SIZES, normalizeBatch:normalizeBatch, MODES:MODES, upgrade:upgrade, mixedTasks:mixedTasks, exercise:exercise, roundEnd:roundEnd, FAIL:FAIL, uid:uid, normalize:normalize, shuffle:shuffle, defaults:defaults, selection:selection,
     check:check, day:day, reviewDate:reviewDate, states:states, makeSession:makeSession, validateBackup:validateBackup };
   root.VocabEngine = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

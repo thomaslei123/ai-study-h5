@@ -11,11 +11,12 @@ let server,browser,base;
 before(async()=>{
   const root=path.resolve(__dirname,'..');
   server=http.createServer(async(req,res)=>{
-    const file=path.resolve(root,'.'+decodeURIComponent(new URL(req.url,'http://localhost').pathname));
+    const pathname=decodeURIComponent(new URL(req.url,'http://localhost').pathname);
+    const file=path.resolve(root,'.'+(pathname.endsWith('/')?pathname+'index.html':pathname));
     if(!file.startsWith(root+path.sep)){res.writeHead(404).end();return;}
     try{
       const body=await fs.readFile(file);
-      const type={'.html':'text/html','.js':'text/javascript','.css':'text/css','.webmanifest':'application/manifest+json'}[path.extname(file)];
+      const type={'.html':'text/html','.js':'text/javascript','.css':'text/css','.mp3':'audio/mpeg','.webmanifest':'application/manifest+json'}[path.extname(file)];
       res.setHeader('Content-Type',(type||'application/octet-stream')+'; charset=utf-8');res.end(body);
     }catch{res.writeHead(404).end();}
   });
@@ -86,7 +87,7 @@ test('new books are selectable, default to Unit 1 and offer real reading questio
   const page=await pageFor(t);
   await page.getByRole('button',{name:'更改选择',exact:true}).click();
   await page.getByRole('button',{name:'教材 / 年级',exact:true}).click();
-  assert.equal(await page.locator('[data-book]').count(),5);
+  assert.equal(await page.locator('[data-book]').count(),6);
   await page.locator('[data-book="pep-g7-up"]').check();
   await page.locator('[data-book="pep-g8-up-eight-units"]').uncheck();
   await page.getByRole('button',{name:'完成选择',exact:true}).click();
@@ -123,4 +124,78 @@ test('Starter selection and select-all apply only to the targeted textbook',{tim
   const saved=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),KEY);
   assert.ok(saved.session.tasks.some(t=>t.skill==='read'));
   assert.ok(saved.session.tasks.every(t=>t.entryId.startsWith('pep-g7-up-u-2-')||t.entryId.startsWith('pep-g8-up-eight-units-u1-')));
+});
+
+test('688 collection includes expansions, opens original detail and starts only the selected day',{timeout:30000},async t=>{
+  const page=await pageFor(t);
+  await page.getByRole('button',{name:'更改选择',exact:true}).click();
+  await page.getByRole('button',{name:'教材 / 年级',exact:true}).click();
+  await page.locator('[data-book="junior-688"]').check();
+  await page.locator('[data-book="pep-g8-up-eight-units"]').uncheck();
+  await page.getByRole('button',{name:'完成选择',exact:true}).click();
+  assert.match(await page.locator('.scope-panel').innerText(),/Day 1/);
+  assert.ok(await page.locator('#extras').isChecked());
+  await page.getByRole('button',{name:/完整词表/}).click();
+  await page.locator('[data-details="junior-688-001"]').click();
+  assert.match(await page.locator('#word-details').innerText(),/valuable adj.有价值的/);
+  assert.match(await page.locator('#word-details').innerText(),/This painting has great value/);
+  await page.locator('[data-close-details]').click();
+  await page.locator('[data-view="select"]').click();
+  await page.getByRole('button',{name:'更改选择',exact:true}).click();
+  await page.getByRole('button',{name:'单元',exact:true}).click();
+  assert.equal(await page.locator('[data-unit-book="junior-688"]').count(),33);
+  await page.locator('[data-unit-book="junior-688"][data-unit="2"]').check();
+  await page.getByRole('button',{name:'完成选择',exact:true}).click();
+  await page.getByRole('button',{name:'开始混考 →',exact:true}).click();
+  const result=await page.evaluate(key=>{const s=JSON.parse(localStorage.getItem(key)).session;return {days:[...new Set(s.tasks.map(t=>VOCAB_DATA.entries.find(e=>e.id===t.entryId).unit))],skills:[...new Set(s.tasks.map(t=>t.skill))]};},KEY);
+  assert.deepEqual(result.days,[2]);assert.ok(result.skills.includes('use'));assert.ok(result.skills.includes('read'));
+});
+
+test('desktop, tablet and phone play the same MP3 with normal speed and preserve pitch in slow mode',{timeout:60000},async t=>{
+  const files=[];
+  for(const viewport of [{width:1180,height:820},{width:820,height:1180},{width:390,height:844}])await t.test(viewport.width+' px',async t=>{
+    const context=await browser.newContext({viewport,serviceWorkers:'block',hasTouch:viewport.width!==1180});t.after(()=>context.close());
+    const page=await context.newPage();
+    await page.addInitScript(()=>{
+      const play=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){window.__lastAudio=this;return play.call(this);};
+      if(window.speechSynthesis){window.speechSynthesis.getVoices=()=>[];window.speechSynthesis.speak=()=>{throw Error('Default must not depend on system voices');};}
+    });
+    await page.goto(base);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.locator('#open-audio').click();await page.locator('#audio-test').click();
+    await page.waitForFunction(()=>window.__lastAudio&&window.__lastAudio.currentTime>0);
+    const audio=await page.evaluate(()=>({src:__lastAudio.currentSrc,rate:__lastAudio.playbackRate,pitch:__lastAudio.preservesPitch,duration:__lastAudio.duration}));
+    assert.equal(audio.rate,1);assert.equal(audio.pitch,true);assert.ok(audio.duration>.2);files.push(audio.src);
+    await page.locator('#audio-rate').selectOption('0.85');
+    await page.locator('#audio-test').click();await page.waitForFunction(()=>__lastAudio.currentTime>0);
+    assert.equal(await page.evaluate(()=>__lastAudio.playbackRate),.85);
+    assert.equal(await page.evaluate(()=>__lastAudio.preservesPitch),true);
+    await page.locator('[data-close-audio]').click();assert.ok(await page.evaluate(()=>__lastAudio.paused));
+    await page.reload();await page.locator('#open-audio').click();assert.equal(await page.locator('#audio-rate').inputValue(),'0.85');
+  });
+  assert.equal(new Set(files).size,1);
+});
+
+test('audio load failure leaves the listening question and progress untouched',{timeout:20000},async t=>{
+  const page=await pageFor(t);await page.route('**/assets/word-audio/**',route=>route.abort());
+  await page.getByRole('button',{name:'开始混考 →',exact:true}).click();
+  await page.getByRole('button',{name:'▶ 播放题目',exact:true}).click();
+  await page.waitForFunction(()=>!document.getElementById('notice').hidden&&/音频/.test(document.getElementById('notice').textContent));
+  const saved=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),KEY);
+  assert.equal(saved.session.index,0);assert.equal(saved.session.revealed,false);assert.equal(saved.events.length,0);
+});
+
+test('service worker serves MP3 byte ranges online and offline without depending on a computer voice',{timeout:30000},async t=>{
+  const context=await browser.newContext();t.after(()=>context.close());const page=await context.newPage();
+  await page.goto(base);await page.evaluate(()=>navigator.serviceWorker.ready);await page.reload();
+  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  const check=()=>page.evaluate(async()=>{
+    const url='assets/word-audio/'+VOCAB_AUDIO_FILES.important+'.mp3';
+    const res=await fetch(url,{headers:{Range:'bytes=0-31'}});
+    return {status:res.status,range:res.headers.get('content-range'),bytes:Array.from(new Uint8Array(await res.arrayBuffer()))};
+  });
+  const online=await check();assert.equal(online.status,206);assert.equal(online.bytes.length,32);assert.match(online.range,/^bytes 0-31\/\d+$/);
+  await context.setOffline(true);assert.deepEqual(await check(),online);
+  await page.reload();await page.locator('#open-audio').click();await page.locator('#audio-test').click();
+  await page.waitForFunction(()=>/正在播放|播放完成/.test(document.getElementById('audio-status').textContent));
 });

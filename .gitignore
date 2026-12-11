@@ -1,5 +1,6 @@
 node_modules/
 .DS_Store
+__pycache__/
 
 # wrangler 本地构建产物
 worker/.wrangler/
