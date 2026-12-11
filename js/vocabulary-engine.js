@@ -2,9 +2,9 @@
 (function (root) {
   'use strict';
   var SKILLS = { read: '词义', listen: '听辨', write: '拼写', dictate: '听写', speak: '口语', use: '应用' };
-  var ACTIVE_SKILLS = ['listen', 'write', 'dictate', 'use'];
+  var ACTIVE_SKILLS = ['listen', 'read', 'write', 'dictate', 'use'];
   var BATCH_SIZES = [6, 10, 15, 20];
-  var MODES = { mixed: '混考 · 听、写、用', listen: '听 · 听音辨义', write: '写 · 看义拼写', dictate: '听写 · 听音拼写', use: '用 · 情境填空' };
+  var MODES = { mixed: '混考 · 听、读、写、用', listen: '听 · 听音辨义', read: '读 · 看词辨义', write: '写 · 看义拼写', dictate: '听写 · 听音拼写', use: '用 · 情境填空' };
   var FAIL = ['wrong', 'forgot', 'hinted', 'uncertain', 'manual'];
   function normalize(s) {
     return String(s || '').normalize('NFKC').toLowerCase().replace(/[’‘]/g, "'")
@@ -31,8 +31,8 @@
     function session(s) {
       if (!s) return;
       s.prefs.batch = normalizeBatch(s.prefs.batch);
-      s.tasks.forEach(function(t) { if (t.skill === 'read' || t.skill === 'speak') t.skill = 'listen'; });
-      if (s.prefs.mode === 'read' || s.prefs.mode === 'speak') s.prefs.mode = 'listen';
+      s.tasks.forEach(function(t) { if (t.skill === 'speak') t.skill = 'listen'; });
+      if (s.prefs.mode === 'speak') s.prefs.mode = 'listen';
       session(s.returnSession);
     }
     session(db.session);
@@ -44,7 +44,7 @@
     var result = [];
     books.forEach(function (book) {
       var selected = (prefs.units[book.id] || []).filter(function (id) { return book.units.some(function (u) { return u.id === id; }); });
-      if (!selected.length) selected = [book.units[0].id];
+      if (!selected.length) selected = [book.defaultUnit || book.units[0].id];
       book.units.forEach(function (unit) {
         if (selected.indexOf(unit.id) < 0) return;
         data.entries.filter(function (e) { return e.bookId === book.id && e.unit === unit.id; })
@@ -67,8 +67,7 @@
   function states(events) {
     var out = {};
     events.slice().sort(function (a,b) { return a.at-b.at || a.id.localeCompare(b.id); }).forEach(function (ev) {
-      // Old word-meaning weaknesses are now tested through listening; raw history is preserved.
-      var skill = ev.skill === 'read' ? 'listen' : ev.skill;
+      var skill = ev.skill;
       var key = ev.entryId + ':' + skill;
       var s = out[key] || (out[key] = { entryId: ev.entryId, skill: skill, weak: false, days: [], firstPass: null, last: null, due: null, practiced: false, self: false });
       s.last = ev;
@@ -87,14 +86,14 @@
   function mixedTasks(entries, exercises) {
     var tasks = [], lastSkill = null;
     var queue = entries.map(function(e, i) { return { entry:e, order:i, stage:0, last:-100,
-      skills: exercises[e.word] ? ['listen','write','use'] : ['listen','write'] }; });
+      skills: exercises[e.word] ? ['listen','write','read','use'] : ['listen','write','read'] }; });
     while (queue.some(function(q) { return q.stage < q.skills.length; })) {
       var pending = queue.filter(function(q) { return q.stage < q.skills.length; });
       // Leave at least two other questions between appearances whenever the group allows it.
       var candidates = pending.filter(function(q) { return tasks.length - q.last >= 3; });
       if (!candidates.length) candidates = pending;
       candidates.sort(function(a,b) {
-        var offsets = [0,4,10];
+        var offsets = [0,4,10,16];
         var score = function(q) { return q.order * 2 + offsets[q.stage] + (q.skills[q.stage] === lastSkill ? 1.5 : 0); };
         return score(a)-score(b) || a.order-b.order;
       });

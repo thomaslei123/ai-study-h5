@@ -68,25 +68,25 @@ test('hints, uncertainty and forgetting enqueue; same-day repeats never clear a 
 test('mixed is the default, introduces each word once and revisits it with spaced skills',()=>{
   const p=prefs();assert.equal(p.mode,'mixed');assert.equal(p.random,false);p.units[book]=[2];
   const words=E.selection(D,p,true),s=E.makeSession(words,p,'normal',[],X);
-  assert.equal(s.tasks.length,62*3);assert.equal(s.roundEnd,6*3);
+  assert.equal(s.tasks.length,62*4);assert.equal(s.roundEnd,6*4);
   const firstRound=s.tasks.slice(0,s.roundEnd);assert.equal(new Set(firstRound.map(t=>t.entryId)).size,6);
   for(const e of words){const steps=s.tasks.map((t,i)=>({...t,i})).filter(t=>t.entryId===e.id);
-    assert.deepEqual(steps.map(t=>t.skill),['listen','write','use']);
+    assert.deepEqual(steps.map(t=>t.skill),['listen','write','read','use']);
     if(firstRound.some(t=>t.entryId===e.id))for(let i=1;i<steps.length;i++)assert.ok(steps[i].i-steps[i-1].i>=3);
   }
   const firstWrite=firstRound.findIndex(t=>t.skill==='write');const lastListen=firstRound.findLastIndex(t=>t.skill==='listen');
   assert.ok(firstWrite<lastListen,'skills must interleave rather than form three separate tests');
   assert.deepEqual(s.tasks.filter(t=>t.skill==='listen').map(t=>t.entryId),words.map(e=>e.id));
-  assert.equal(E.roundEnd(s,18),36);assert.equal(s.roundEnds.at(-1),186);
+  assert.equal(E.roundEnd(s,24),48);assert.equal(s.roundEnds.at(-1),248);
   const restored=JSON.parse(JSON.stringify(s));restored.index=4;restored.draft='pa';
   assert.deepEqual(restored.tasks,s.tasks);assert.equal(restored.draft,'pa');
 });
 test('mixed random order preserves all word-skill pairs and skips unavailable application items',()=>{
   const p=prefs();p.random=true;p.units[book]=[1];const words=E.selection(D,p,true);
   const session=E.makeSession(words,p,'normal',[],X);
-  assert.equal(session.tasks.length,words.length*2+words.filter(e=>X[e.word]).length);
+  assert.equal(session.tasks.length,words.length*3+words.filter(e=>X[e.word]).length);
   assert.equal(new Set(session.tasks.map(t=>t.entryId+':'+t.skill)).size,session.tasks.length);
-  assert.ok(session.tasks.every(t=>['listen','write','use'].includes(t.skill)));
+  assert.ok(session.tasks.every(t=>['listen','write','read','use'].includes(t.skill)));
   for(const t of session.tasks.filter(t=>t.skill==='use'))assert.ok(X[words.find(e=>e.id===t.entryId).word]);
 });
 test('every group size produces a usable first round in every training mode',()=>{
@@ -94,7 +94,7 @@ test('every group size produces a usable first round in every training mode',()=
   for(const batch of [6,10,15,20])for(const mode of Object.keys(E.MODES)){
     const s=E.makeSession(words,{...p,batch:String(batch),mode},'normal',[],X);
     assert.equal(s.prefs.batch,batch);
-    assert.equal(s.roundEnd,batch*(mode==='mixed'?3:1));
+    assert.equal(s.roundEnd,batch*(mode==='mixed'?4:1));
     assert.equal(new Set(s.tasks.slice(0,s.roundEnd).map(t=>t.entryId)).size,batch);
   }
 });
@@ -102,7 +102,7 @@ test('invalid group sizes recover to six instead of empty rounds or a non-advanc
   const p=prefs();p.units[book]=[2];const words=E.selection(D,p,true);
   for(const batch of [null,undefined,NaN,Infinity,0,-1,1.5,1000000,'','10 个词','invalid']){
     const settings={...p,batch};const s=E.makeSession(words,settings,'normal',[],X);
-    assert.equal(s.prefs.batch,6);assert.equal(s.roundEnd,18);assert.equal(s.tasks.length,186);
+    assert.equal(s.prefs.batch,6);assert.equal(s.roundEnd,24);assert.equal(s.tasks.length,248);
     assert.equal(settings.batch,batch,'normalizing a new session must not mutate caller settings');
     const review=E.makeSession(words,settings,'review',[{id:'bad',entryId:words[0].id,skill:'write',result:'wrong',at:1000}],X);
     assert.equal(review.roundEnd,1);
@@ -123,8 +123,8 @@ test('repairing stored group sizes preserves history, selections and resumed tas
 test('old preferences migrate to mixed without discarding range, past results or saved position',()=>{
   const db={prefs:{books:[book],units:{[book]:[2]},random:true,mode:'read',batch:10},events:[{id:'old',entryId:D.entries[0].id,skill:'read',result:'wrong',at:1000}],session:{prefs:{mode:'read'},tasks:[{entryId:D.entries[0].id,skill:'read'}],index:0}};
   E.upgrade(D,db);assert.equal(db.prefs.mode,'mixed');assert.deepEqual(db.prefs.units[book],[2]);assert.equal(db.prefs.random,true);
-  assert.equal(db.events[0].skill,'read');assert.equal(db.session.index,0);assert.equal(db.session.tasks[0].skill,'listen');
-  assert.equal(E.states(db.events)[D.entries[0].id+':listen'].weak,true);
+  assert.equal(db.events[0].skill,'read');assert.equal(db.session.index,0);assert.equal(db.session.tasks[0].skill,'read');
+  assert.equal(E.states(db.events)[D.entries[0].id+':read'].weak,true);
   db.prefs.mode='write';E.upgrade(D,db);assert.equal(db.prefs.mode,'write','later deliberate choice must be retained');
 });
 test('weekend review dates and self assessment do not falsely certify pronunciation',()=>{

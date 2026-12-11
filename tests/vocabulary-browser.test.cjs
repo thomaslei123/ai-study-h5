@@ -81,3 +81,46 @@ test('automatic repair keeps the existing session, draft and unit selection resu
   assert.deepEqual(saved.session.roundEnds,original.session.roundEnds);assert.deepEqual(saved.prefs.units,original.prefs.units);
   assert.equal(saved.prefs.random,true);assert.equal(saved.prefs.batch,6);assert.equal(saved.session.draft,'pack');
 });
+
+test('new books are selectable, default to Unit 1 and offer real reading questions',{timeout:30000},async t=>{
+  const page=await pageFor(t);
+  await page.getByRole('button',{name:'更改选择',exact:true}).click();
+  await page.getByRole('button',{name:'教材 / 年级',exact:true}).click();
+  assert.equal(await page.locator('[data-book]').count(),5);
+  await page.locator('[data-book="pep-g7-up"]').check();
+  await page.locator('[data-book="pep-g8-up-eight-units"]').uncheck();
+  await page.getByRole('button',{name:'完成选择',exact:true}).click();
+  assert.match(await page.locator('.scope-panel').innerText(),/七年级.*上册/s);
+  assert.match(await page.locator('.scope-panel').innerText(),/Unit 1/);
+  assert.doesNotMatch(await page.locator('.scope-panel').innerText(),/Starter/);
+  await page.getByLabel('训练方式').selectOption('read');
+  await page.getByRole('button',{name:'开始练习 →',exact:true}).click();
+  await page.getByRole('heading',{name:'看一看，选择正确的意思',exact:true}).waitFor();
+  assert.equal(await page.locator('.prompt').innerText(),'make friends');
+  assert.equal(await page.locator('[data-answer-id]').count(),4);
+  await page.getByRole('button',{name:'想不起来',exact:true}).click();
+  assert.match(await page.locator('.feedback').innerText(),/已加入待巩固/);
+  const saved=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),KEY);
+  assert.equal(saved.events.at(-1).skill,'read');assert.equal(saved.events.at(-1).result,'forgot');
+  assert.equal(saved.session.tasks[0].entryId,'pep-g7-up-u1-001');
+});
+
+test('Starter selection and select-all apply only to the targeted textbook',{timeout:30000},async t=>{
+  const page=await pageFor(t);
+  await page.getByRole('button',{name:'更改选择',exact:true}).click();
+  await page.getByRole('button',{name:'教材 / 年级',exact:true}).click();
+  await page.locator('[data-book="pep-g7-up"]').check();
+  await page.getByRole('button',{name:'单元',exact:true}).click();
+  await page.locator('[data-action="all-units"][data-scope-book="pep-g7-up"]').click();
+  assert.equal(await page.locator('[data-unit-book="pep-g7-up"]:checked').count(),10);
+  assert.equal(await page.locator('[data-unit-book="pep-g8-up-eight-units"]:checked').count(),0);
+  await page.locator('[data-action="clear-units"][data-scope-book="pep-g7-up"]').click();
+  await page.locator('[data-unit-book="pep-g7-up"][data-unit="-2"]').check();
+  await page.getByRole('button',{name:'完成选择',exact:true}).click();
+  assert.match(await page.locator('.scope-panel').innerText(),/Starter Unit 2/);
+  await page.getByRole('button',{name:'开始混考 →',exact:true}).click();
+  await page.locator('body[data-view="study"]').waitFor();
+  const saved=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),KEY);
+  assert.ok(saved.session.tasks.some(t=>t.skill==='read'));
+  assert.ok(saved.session.tasks.every(t=>t.entryId.startsWith('pep-g7-up-u-2-')||t.entryId.startsWith('pep-g8-up-eight-units-u1-')));
+});

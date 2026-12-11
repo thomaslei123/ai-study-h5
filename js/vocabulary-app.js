@@ -34,10 +34,14 @@
   }
   function change(fn) { var next=clone(db); fn(next); return save(next); }
   function pool(all) { return E.selection(D,db.prefs,all); }
+  function unitLabel(bookId, unit) {
+    var b=D.books.find(function(b){return b.id===bookId;}),u=b&&b.units.find(function(u){return u.id===unit;});
+    return u&&u.label || 'Unit '+unit;
+  }
   function scopeText(prefs) {
     var list=E.selection(D,prefs || db.prefs,true), seen={};
     return list.filter(function(e){var key=e.bookId+e.unit;if(seen[key])return false;seen[key]=true;return true;})
-      .map(function(e){var b=D.books.find(function(b){return b.id===e.bookId;});return b.grade+b.volume+' · Unit '+e.unit;}).join('、');
+      .map(function(e){var b=D.books.find(function(b){return b.id===e.bookId;});return b.grade+b.volume+' · '+unitLabel(e.bookId,e.unit);}).join('、');
   }
   function countWeak() { return Object.values(E.states(db.events)).filter(function(s){return s.weak && E.ACTIVE_SKILLS.includes(s.skill);}); }
   function stopMedia() { clearTimeout(speechTimer); if(window.speechSynthesis)window.speechSynthesis.cancel(); }
@@ -59,26 +63,29 @@
     return '<div class="resume"><div><b>继续上次练习</b><div class="small muted">'+esc(scopeText(s.prefs))+' · 已完成 '+s.index+'/'+s.tasks.length+' 题 · '+new Date(s.savedAt||s.createdAt).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})+' 已保存</div></div><button data-action="resume">接着学 →</button></div>';
   }
   function scopeSummary(prefs) {
-    return D.books.filter(function(b){return prefs.books.includes(b.id);}).map(function(b){
-      var units=prefs.units[b.id]||[], effective=units.length?b.units.filter(function(u){return units.includes(u.id);}):[b.units[0]];
-      return '<div class="scope-book">'+esc(b.grade+' · '+b.volume)+'</div><div class="scope-units">'+effective.map(function(u){return '<span>Unit '+u.id+' <small>'+esc(u.title)+'</small></span>';}).join('')+'</div>';
-    }).join('');
+    var selected=E.selection(D,prefs,true),seen={},groups=[];
+    selected.forEach(function(e){var key=e.bookId+':'+e.unit;if(seen[key])return;seen[key]=true;
+      var book=D.books.find(function(b){return b.id===e.bookId;}),unit=book.units.find(function(u){return u.id===e.unit;});
+      groups.push({book:book,unit:unit});});
+    var books=D.books.filter(function(b){return prefs.books.includes(b.id);});
+    var title=books.length===1?books[0].grade+' · '+books[0].volume:books.length+' 册教材 · '+groups.length+' 个单元';
+    return '<div class="scope-book">'+esc(title)+'</div><div class="scope-units">'+groups.slice(0,3).map(function(g){return '<span>'+esc((books.length>1?g.book.grade+g.book.volume+' ':'')+unitLabel(g.book.id,g.unit.id))+' <small>'+esc(g.unit.title)+'</small></span>';}).join('')+(groups.length>3?'<span>另 '+(groups.length-3)+' 个单元</span>':'')+'</div>';
   }
   function selectView() {
     var selected=pool(false),all=pool(true),mixed=db.prefs.mode==='mixed';
     var eligible=db.prefs.mode==='use'?selected.filter(function(e){return X[e.word];}):selected;
     var sample=eligible.slice(0,db.prefs.batch),useCount=sample.filter(function(e){return X[e.word];}).length;
-    var count=mixed?sample.length*2+useCount:sample.length;
-    if(mixed&&db.prefs.random){var totalUse=eligible.filter(function(e){return X[e.word];}).length,minUse=Math.max(0,sample.length-(eligible.length-totalUse)),maxUse=Math.min(sample.length,totalUse);count=minUse===maxUse?sample.length*2+minUse:(sample.length*2+minUse)+'–'+(sample.length*2+maxUse);}
-    var h='<div class="setup-screen"><div class="compact-heading"><div><p class="eyebrow">WEEKEND PRACTICE</p><h1>选好范围，直接开练。</h1></div><span class="pill">听 · 写 · 用</span></div>';
+    var count=mixed?sample.length*3+useCount:sample.length;
+    if(mixed&&db.prefs.random){var totalUse=eligible.filter(function(e){return X[e.word];}).length,minUse=Math.max(0,sample.length-(eligible.length-totalUse)),maxUse=Math.min(sample.length,totalUse);count=minUse===maxUse?sample.length*3+minUse:(sample.length*3+minUse)+'–'+(sample.length*3+maxUse);}
+    var h='<div class="setup-screen"><div class="compact-heading"><div><p class="eyebrow">WEEKEND PRACTICE</p><h1>选好范围，直接开练。</h1></div><span class="pill">听 · 读 · 写 · 用</span></div>';
     if(loadFailed)h+='<div class="hint-box">旧记录读取异常，请到学习记录导出检查。</div>';
     h+=resumeBanner()+'<div class="setup-grid"><div class="setup-main"><section class="panel scope-panel"><div class="panel-heading"><h2>当前教材与单元</h2><button data-action="open-picker" aria-haspopup="dialog">更改选择</button></div>'+scopeSummary(db.prefs)+'</section>';
     h+='<section class="panel setup-settings"><div class="setting-row"><label class="field-label">训练方式<select id="mode">'+Object.keys(E.MODES).map(function(k){return '<option value="'+k+'" '+(db.prefs.mode===k?'selected':'')+'>'+E.MODES[k]+'</option>';}).join('')+'</select></label><label class="field-label">每组词量<select id="batch">'+E.BATCH_SIZES.map(function(n){return '<option value="'+n+'" '+(db.prefs.batch===n?'selected':'')+'>'+n+' 个词</option>';}).join('')+'</select></label></div>';
     h+='<div class="check-settings"><label class="setting"><input id="random" type="checkbox" '+(db.prefs.random?'checked':'')+'>随机打乱单词顺序</label><label class="setting"><input id="core" type="checkbox" '+(db.prefs.core?'checked':'')+'>只练重点词</label><label class="setting"><input id="extras" type="checkbox" '+(db.prefs.extras?'checked':'')+'>加入拓展词</label></div></section>';
-    h+='<section class="mix-explainer"><div><b>'+(mixed?'同一个词，隔几题再见。':'专项练习，集中突破。')+'</b><p class="small muted">'+(mixed?'听过以后，穿插其他词，再回来拼写和应用。':'本轮只练所选题型；也可以随时切回混考。')+'</p></div>';
-    if(mixed)h+='<div class="mix-sequence"><span>词 A · 听</span><i>其他词</i><span>词 A · 写</span><i>其他词</i><span>词 A · 用</span></div>';
+    h+='<section class="mix-explainer"><div><b>'+(mixed?'同一个词，隔几题再见。':'专项练习，集中突破。')+'</b><p class="small muted">'+(mixed?'听过以后，穿插其他词，再回来拼写、辨义和应用。':'本轮只练所选题型；也可以随时切回混考。')+'</p></div>';
+    if(mixed)h+='<div class="mix-sequence"><span>词 A · 听</span><i>其他词</i><span>词 A · 写</span><i>其他词</i><span>词 A · 读 / 用</span></div>';
     h+='</section></div><aside class="launch-panel"><div><p class="eyebrow">THIS ROUND</p><h2>这一组</h2><div class="round-numbers"><strong>'+sample.length+'</strong><span>个词</span><b>'+count+'</b><span>道题</span></div><p>'+esc(E.MODES[db.prefs.mode])+'</p><p class="small">'+(db.prefs.random?'随机引入新词':'按教材顺序引入新词')+'</p></div><div class="launch-actions"><button class="primary full" data-action="start" '+(!eligible.length||loadFailed?'disabled':'')+'>开始'+(mixed?'混考':'练习')+' →</button><button class="full" data-action="words">完整词表 · '+all.length+' 个词</button></div><p class="small">所选范围共 '+eligible.length+' 个可练词条，分组完成。</p></aside></div>';
-    h+='<p class="setup-note">答错、看提示、想不起来都会加入待巩固。'+(mixed?'有应用题的词会安排听、写、用；其余先练听、写。':'')+'</p></div>';
+    h+='<p class="setup-note">答错、看提示、想不起来都会加入待巩固。'+(mixed?'有应用题的词会安排听、读、写、用；其余先练听、读、写。':'')+'</p></div>';
     return h;
   }
   function pickerView() {
@@ -86,12 +93,11 @@
     if(pickerTab==='books'){
       h+='<div class="book-options">';
       D.books.forEach(function(b){h+='<label class="check-card"><input type="checkbox" data-book="'+b.id+'" '+(db.prefs.books.includes(b.id)?'checked':'')+'><span>'+esc(b.grade+' · '+b.volume)+'<small>'+esc(b.title)+'</small></span></label>';});
-      ['七年级 · 上册','七年级 · 下册','八年级 · 下册','九年级 · 全一册'].forEach(function(b){h+='<label class="check-card disabled"><input type="checkbox" disabled><span>'+b+'<small>待导入</small></span></label>';});
       h+='</div>';
     }else{
       D.books.filter(function(b){return db.prefs.books.includes(b.id);}).forEach(function(b){
-        h+='<div class="picker-subhead"><b>'+esc(b.grade+' · '+b.volume)+'</b><div><button class="link" data-action="all-units">全选</button><button class="link" data-action="clear-units">清空</button></div></div><div class="unit-grid">';
-        b.units.forEach(function(u){var checked=(db.prefs.units[b.id]||[]).includes(u.id);h+='<label class="unit'+(checked?' checked':'')+'"><input type="checkbox" data-unit="'+u.id+'" data-unit-book="'+b.id+'" '+(checked?'checked':'')+'><span><strong>UNIT '+String(u.id).padStart(2,'0')+'</strong><b>'+esc(u.title)+'</b></span></label>';});h+='</div>';
+        h+='<div class="picker-subhead"><b>'+esc(b.grade+' · '+b.volume)+'</b><div><button class="link" data-action="all-units" data-scope-book="'+b.id+'">全选</button><button class="link" data-action="clear-units" data-scope-book="'+b.id+'">清空</button></div></div><div class="unit-grid">';
+        b.units.forEach(function(u){var checked=(db.prefs.units[b.id]||[]).includes(u.id);h+='<label class="unit'+(checked?' checked':'')+'"><input type="checkbox" data-unit="'+u.id+'" data-unit-book="'+b.id+'" '+(checked?'checked':'')+'><span><strong>'+esc(unitLabel(b.id,u.id))+'</strong><b>'+esc(u.title)+'</b></span></label>';});h+='</div>';
       });
     }
     return h+'</div><div class="picker-footer"><span class="small muted">不选单元时，默认 Unit 1。支持多选。</span><button class="primary" data-picker-action="close">完成选择</button></div></dialog>';
@@ -110,7 +116,7 @@
     render();document.querySelector('[data-action="open-picker"]')?.focus();
   }
   function bindScope(root) {
-    root.querySelectorAll('[data-action]').forEach(function(b){b.onclick=function(){action(b.dataset.action);};});
+    root.querySelectorAll('[data-action]').forEach(function(b){b.onclick=function(){action(b.dataset.action,b.dataset.scopeBook);};});
     root.querySelectorAll('[data-book]').forEach(function(b){b.onchange=function(){
       var restored=false;if(change(function(n){n.prefs.books=b.checked?n.prefs.books.concat(b.dataset.book):n.prefs.books.filter(function(id){return id!==b.dataset.book;});if(!n.prefs.books.length){n.prefs.books=[D.books[0].id];restored=true;}})){render();openPicker();}
       if(restored)notice('已恢复默认教材：八年级上册。');
@@ -123,7 +129,7 @@
   }
   function wordCard(e,status) {
     var weak=Object.values(status).filter(function(s){return s.entryId===e.id && s.weak && E.ACTIVE_SKILLS.includes(s.skill);});
-    return '<article class="word-card"><div class="word-head"><div><b>'+esc(e.word)+'</b><div class="phonetic">'+esc(e.phonetic)+'</div></div><button data-speak="'+e.id+'" aria-label="播放 '+esc(e.word)+'">听音</button></div><p>'+esc(e.meaning)+'</p><div class="word-meta"><span>Unit '+e.unit+' · 教材 p.'+e.page+' '+(e.core?' · 重点':'')+(e.extra?' · 拓展':'')+'</span>'+(weak.length?'<span class="pill warn">待巩固：'+weak.map(function(s){return E.SKILLS[s.skill];}).join('、')+'</span>':'<button class="link" data-add="'+e.id+'">加入复习</button>')+'</div></article>';
+    return '<article class="word-card"><div class="word-head"><div><b>'+esc(e.word)+'</b><div class="phonetic">'+esc(e.phonetic)+'</div></div><button data-speak="'+e.id+'" aria-label="播放 '+esc(e.word)+'">听音</button></div><p>'+esc(e.meaning)+'</p><div class="word-meta"><span>'+esc(D.books.find(function(b){return b.id===e.bookId;}).grade+D.books.find(function(b){return b.id===e.bookId;}).volume+' · '+unitLabel(e.bookId,e.unit))+' · 教材 p.'+e.page+' '+(e.core?' · 重点':'')+(e.extra?' · 拓展':'')+'</span>'+(weak.length?'<span class="pill warn">待巩固：'+weak.map(function(s){return E.SKILLS[s.skill];}).join('、')+'</span>':'<button class="link" data-add="'+e.id+'">加入复习</button>')+'</div></article>';
   }
   function wordsView() {
     var all=pool(true),status=E.states(db.events),list=all.filter(function(e){return (!search||(e.word+' '+e.meaning).toLowerCase().includes(search.toLowerCase()))&&(currentFilter!=='core'||e.core);});
@@ -172,7 +178,7 @@
     prepareOptions();s=db.session;
     var t=current(),e=byId[t.entryId],ex=X[e.word],answer=s.answers.find(function(a){return a.index===s.index;});
     var mixed=s.prefs.mode==='mixed'&&s.kind!=='review';
-    var h='<div class="study-shell"><div class="study-top"><div><span class="pill">'+(mixed?'混考 · ':'')+E.SKILLS[t.skill]+'</span><b> Unit '+e.unit+'</b><span class="study-position">本组 '+(s.index-s.roundStart+1)+' / '+(s.roundEnd-s.roundStart)+' 题</span></div><button data-action="pause">保存并暂停</button></div><div class="progress"><span style="width:'+Math.round((s.index-s.roundStart)/(s.roundEnd-s.roundStart)*100)+'%"></span></div><section class="panel question'+(s.revealed?' answered':'')+'">';
+    var h='<div class="study-shell"><div class="study-top"><div><span class="pill">'+(mixed?'混考 · ':'')+E.SKILLS[t.skill]+'</span><b> '+esc(unitLabel(e.bookId,e.unit))+'</b><span class="study-position">本组 '+(s.index-s.roundStart+1)+' / '+(s.roundEnd-s.roundStart)+' 题</span></div><button data-action="pause">保存并暂停</button></div><div class="progress"><span style="width:'+Math.round((s.index-s.roundStart)/(s.roundEnd-s.roundStart)*100)+'%"></span></div><section class="panel question'+(s.revealed?' answered':'')+'">';
     if(s.revealed){
       var good=answer&&answer.result==='correct';
       h+='<div class="feedback'+(good?'':' wrong')+'" role="status"><h2>'+(good?'答对了。':'已加入待巩固。')+'</h2><div class="answer-word" lang="en">'+esc(t.skill==='use'?ex.answers[0]:e.word)+'</div><p>'+esc(e.meaning)+'</p>';
@@ -181,17 +187,18 @@
       if(t.skill==='use'&&ex)h+='<div class="example"><p lang="en">'+esc(ex.sentence.replace('____',ex.answers[0]))+'</p><p class="small muted">'+esc(ex.chinese)+' · 自编练习例句</p></div>';
       h+='</div><div class="question-actions"><button data-speak="'+e.id+'">听正确读音</button>'+(good?'<button data-action="uncertain">还不确定</button>':'')+'<button class="primary" data-action="next">下一题 →</button></div>';
     }else{
-      var prompts={listen:'听一听，选择正确的意思',write:'根据中文，拼出单词或词组',dictate:'听一听，写出你听到的词',use:'把单词用到句子里'};
+      var prompts={read:'看一看，选择正确的意思',listen:'听一听，选择正确的意思',write:'根据中文，拼出单词或词组',dictate:'听一听，写出你听到的词',use:'把单词用到句子里'};
       h+='<div class="question-content"><h2>'+prompts[t.skill]+'</h2>';
       if(['listen','dictate'].includes(t.skill))h+='<button class="speaker soft" data-speak="'+e.id+'">▶ 播放题目</button>';
+      if(t.skill==='read')h+='<div class="prompt" lang="en">'+esc(e.word)+'</div>';
       if(t.skill==='write')h+='<div class="prompt">'+esc(e.meaning)+'</div>';
       if(t.skill==='use')h+='<div class="prompt cloze" lang="en">'+esc(ex.sentence)+'</div><p class="context-translation">'+esc(ex.chinese)+'</p>';
-      if(t.skill==='listen')h+='<div class="options">'+(s.optionIds||[]).map(function(id){return '<button data-answer-id="'+id+'">'+esc(byId[id].meaning)+'</button>';}).join('')+'</div>';
+      if(['listen','read'].includes(t.skill))h+='<div class="options">'+(s.optionIds||[]).map(function(id){return '<button data-answer-id="'+id+'">'+esc(byId[id].meaning)+'</button>';}).join('')+'</div>';
       if(['write','dictate','use'].includes(t.skill))h+='<form id="answer-form"><input class="answer-field" id="answer" type="text" aria-label="输入英文答案" placeholder="输入英文答案" value="'+esc(s.draft||'')+'" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="200"><button class="primary" type="submit">提交答案</button></form>';
-      if(s.hint)h+='<div class="hint-box">提示：'+esc(t.skill==='listen'?e.word+' · '+e.meaning:t.skill==='use'?'目标词：'+e.word:'开头是 '+e.word.slice(0,2)+'，共 '+e.word.length+' 个字符（含空格）')+'<span class="small"> · 已加入待巩固</span></div>';
+      if(s.hint)h+='<div class="hint-box">提示：'+esc(['listen','read'].includes(t.skill)?e.word+' · '+e.meaning:t.skill==='use'?'目标词：'+e.word:'开头是 '+e.word.slice(0,2)+'，共 '+e.word.length+' 个字符（含空格）')+'<span class="small"> · 已加入待巩固</span></div>';
       h+='</div><div class="help-actions"><button data-action="forgot">想不起来</button><button data-action="hint" '+(s.hint?'disabled':'')+'>给我提示</button><button class="link" data-action="skip">暂时跳过</button></div>';
     }
-    h+='</section><div class="study-caption"><span>'+esc(scopeText(s.prefs))+'</span><span>'+ (mixed?'听、写、用间隔穿插':'专项练习')+' · 本机自动保存</span></div></div>';
+    h+='</section><div class="study-caption"><span>'+esc(scopeText(s.prefs))+'</span><span>'+ (mixed?'听、读、写、用间隔穿插':'专项练习')+' · 本机自动保存</span></div></div>';
     return h;
   }
   function roundView(s) {
@@ -234,7 +241,7 @@
     } catch(err) {notice('未导入：'+err.message,true);}
   }
   function bind() {
-    app.querySelectorAll('[data-action]').forEach(function(b){b.onclick=function(){action(b.dataset.action);};});
+    app.querySelectorAll('[data-action]').forEach(function(b){b.onclick=function(){action(b.dataset.action,b.dataset.scopeBook);};});
     ['random','extras','core','mode','batch'].forEach(function(id){var el=document.getElementById(id);if(el)el.onchange=function(){if(change(function(n){n.prefs[id]=el.type==='checkbox'?el.checked:id==='batch'?E.normalizeBatch(el.value):el.value;}))render();};});
     var se=document.getElementById('search');if(se)se.oninput=function(){var position=se.selectionStart;search=se.value;listPage=0;render();var newInput=document.getElementById('search');newInput.focus();try{newInput.setSelectionRange(position,position);}catch(err){}};
     var filter=document.getElementById('word-filter');if(filter)filter.onchange=function(){currentFilter=filter.value;listPage=0;render();};
@@ -248,7 +255,7 @@
     app.querySelectorAll('[data-history]').forEach(function(b){b.onclick=function(){historyPage+=b.dataset.history==='next'?1:-1;render();};});
     var file=document.getElementById('import-file');if(file)file.onchange=function(){importFile(file.files[0]);};
   }
-  function action(a) {
+  function action(a,scopeBook) {
     if(['select','words','mistakes','report'].indexOf(a)>=0){go(a);return;}
     if(a==='start'||a==='review'){start(a==='review'?'review':'normal');return;}
     if(a==='resume'){go('study');return;}
@@ -256,9 +263,9 @@
     if(a==='pause'){if(storageFailed){notice('刚才的记录未能保存，请重试后再退出。',true);return;}go('select');notice('进度和草稿已保存，明天可接着学。');return;}
     if(a==='reset'){
       if(!confirm('重置单词学习？这会清空本机的单词进度、错词与训练设置，回到 Unit 1 和默认混考。建议先导出备份。'))return;
-      try{var initial={revision:db.revision+1,prefs:E.defaults(D),events:[],session:null,updatedAt:Date.now()};localStorage.setItem(KEY,JSON.stringify(initial));db=initial;loadFailed=false;storageFailed=false;go('select');notice('单词学习已重置：Unit 1 · 听、写、用混考。');}catch(err){notice('重置未成功，记录仍保留。',true);}return;
+      try{var initial={revision:db.revision+1,prefs:E.defaults(D),events:[],session:null,updatedAt:Date.now()};localStorage.setItem(KEY,JSON.stringify(initial));db=initial;loadFailed=false;storageFailed=false;go('select');notice('单词学习已重置：Unit 1 · 听、读、写、用混考。');}catch(err){notice('重置未成功，记录仍保留。',true);}return;
     }
-    if(a==='all-units'||a==='clear-units'){if(change(function(n){D.books.forEach(function(b){if(n.prefs.books.includes(b.id))n.prefs.units[b.id]=a==='all-units'?b.units.map(function(u){return u.id;}):[];});})){render();if(pickerOpen)openPicker();}return;}
+    if(a==='all-units'||a==='clear-units'){if(change(function(n){D.books.forEach(function(b){if(n.prefs.books.includes(b.id)&&(!scopeBook||scopeBook===b.id))n.prefs.units[b.id]=a==='all-units'?b.units.map(function(u){return u.id;}):[];});})){render();if(pickerOpen)openPicker();}return;}
     if(a==='forgot'){answer('forgot','');return;}
     if(a==='hint') {
       var task=current();
