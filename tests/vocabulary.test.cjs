@@ -68,33 +68,33 @@ test('hints, uncertainty and forgetting enqueue; same-day repeats never clear a 
 test('mixed is the default, introduces each word once and revisits it with spaced skills',()=>{
   const p=prefs();assert.equal(p.mode,'mixed');assert.equal(p.random,false);p.units[book]=[2];
   const words=E.selection(D,p,true),s=E.makeSession(words,p,'normal',[],X);
-  assert.equal(s.tasks.length,62*4);assert.equal(s.roundEnd,6*4);
+  assert.equal(s.tasks.length,62*6);assert.equal(s.roundEnd,6*6);
   const firstRound=s.tasks.slice(0,s.roundEnd);assert.equal(new Set(firstRound.map(t=>t.entryId)).size,6);
   for(const e of words){const steps=s.tasks.map((t,i)=>({...t,i})).filter(t=>t.entryId===e.id);
-    assert.deepEqual(steps.map(t=>t.skill),['listen','write','read','use']);
+    assert.deepEqual(steps.map(t=>t.skill),['listen','write','read','aloud','use','dialogue']);
     if(firstRound.some(t=>t.entryId===e.id))for(let i=1;i<steps.length;i++)assert.ok(steps[i].i-steps[i-1].i>=3);
   }
   const firstWrite=firstRound.findIndex(t=>t.skill==='write');const lastListen=firstRound.findLastIndex(t=>t.skill==='listen');
   assert.ok(firstWrite<lastListen,'skills must interleave rather than form three separate tests');
   assert.deepEqual(s.tasks.filter(t=>t.skill==='listen').map(t=>t.entryId),words.map(e=>e.id));
-  assert.equal(E.roundEnd(s,24),48);assert.equal(s.roundEnds.at(-1),248);
+  assert.equal(E.roundEnd(s,36),72);assert.equal(s.roundEnds.at(-1),372);
   const restored=JSON.parse(JSON.stringify(s));restored.index=4;restored.draft='pa';
   assert.deepEqual(restored.tasks,s.tasks);assert.equal(restored.draft,'pa');
 });
-test('mixed random order preserves all word-skill pairs and skips unavailable application items',()=>{
+test('mixed random order preserves all word-skill pairs and includes application and oral practice for every entry',()=>{
   const p=prefs();p.random=true;p.units[book]=[1];const words=E.selection(D,p,true);
   const session=E.makeSession(words,p,'normal',[],X);
-  assert.equal(session.tasks.length,words.length*3+words.filter(e=>X[e.word]).length);
+  assert.equal(session.tasks.length,words.length*6);
   assert.equal(new Set(session.tasks.map(t=>t.entryId+':'+t.skill)).size,session.tasks.length);
-  assert.ok(session.tasks.every(t=>['listen','write','read','use'].includes(t.skill)));
-  for(const t of session.tasks.filter(t=>t.skill==='use'))assert.ok(X[words.find(e=>e.id===t.entryId).word]);
+  assert.ok(session.tasks.every(t=>['listen','write','read','aloud','use','dialogue'].includes(t.skill)));
+  for(const t of session.tasks.filter(t=>t.skill==='use'))assert.ok(E.exercise(words.find(e=>e.id===t.entryId),X));
 });
 test('every group size produces a usable first round in every training mode',()=>{
   const p=prefs();p.units[book]=[2];const words=E.selection(D,p,true);
   for(const batch of [6,10,15,20])for(const mode of Object.keys(E.MODES)){
     const s=E.makeSession(words,{...p,batch:String(batch),mode},'normal',[],X);
     assert.equal(s.prefs.batch,batch);
-    assert.equal(s.roundEnd,batch*(mode==='mixed'?4:1));
+    assert.equal(s.roundEnd,batch*(mode==='mixed'?6:1));
     assert.equal(new Set(s.tasks.slice(0,s.roundEnd).map(t=>t.entryId)).size,batch);
   }
 });
@@ -102,7 +102,7 @@ test('invalid group sizes recover to six instead of empty rounds or a non-advanc
   const p=prefs();p.units[book]=[2];const words=E.selection(D,p,true);
   for(const batch of [null,undefined,NaN,Infinity,0,-1,1.5,1000000,'','10 个词','invalid']){
     const settings={...p,batch};const s=E.makeSession(words,settings,'normal',[],X);
-    assert.equal(s.prefs.batch,6);assert.equal(s.roundEnd,24);assert.equal(s.tasks.length,248);
+    assert.equal(s.prefs.batch,6);assert.equal(s.roundEnd,36);assert.equal(s.tasks.length,372);
     assert.equal(settings.batch,batch,'normalizing a new session must not mutate caller settings');
     const review=E.makeSession(words,settings,'review',[{id:'bad',entryId:words[0].id,skill:'write',result:'wrong',at:1000}],X);
     assert.equal(review.roundEnd,1);

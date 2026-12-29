@@ -22,7 +22,7 @@ before(async()=>{
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   base='http://127.0.0.1:'+server.address().port+'/vocabulary.html';
-  browser=await chromium.launch({headless:true,...(process.env.PLAYWRIGHT_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH}:{})});
+  browser=await chromium.launch({headless:true,args:['--use-fake-device-for-media-stream'],...(process.env.PLAYWRIGHT_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH}:{})});
 });
 after(async()=>{await browser?.close();if(server)await new Promise(resolve=>server.close(resolve));});
 
@@ -268,4 +268,71 @@ test('unavailable English voice cannot silently select Chinese speech or add a l
   assert.match(await page.locator('#notice').innerText(),/未提供英语音色/);
   assert.equal(await page.evaluate(()=>__spoken.length),0);
   const saved=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),KEY);assert.equal(saved.session.index,0);assert.equal(saved.events.length,0);
+});
+
+test('all selected words option updates with scope, runs every word in one round and persists',async t=>{
+  const page=await pageFor(t);await page.getByLabel('训练方式').selectOption('write');
+  await page.getByLabel('每组词量').selectOption('all');
+  const count=Number(await page.locator('.round-numbers strong').innerText());assert.ok(count>20);
+  assert.match(await page.locator('#batch option:checked').innerText(),new RegExp(String(count)));
+  await page.reload();assert.equal(await page.locator('#batch').inputValue(),'all');
+  await page.getByRole('button',{name:'开始练习 →',exact:true}).click();
+  const s=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)).session,KEY);assert.equal(s.tasks.length,count);assert.equal(s.roundEnd,count);
+});
+
+test('PDF source ranges remain visible in picker and collapsed phone summary',async t=>{
+  const page=await pageFor(t);await page.setViewportSize({width:390,height:844});
+  await page.getByRole('button',{name:'更改选择',exact:true}).click();await page.getByRole('button',{name:'教材 / 年级',exact:true}).click();await page.locator('[data-book="junior-688"]').check();await page.locator('[data-book="pep-g8-up-eight-units"]').uncheck();
+  await page.getByRole('button',{name:'单元',exact:true}).click();
+  assert.match(await page.locator('label.unit').first().innerText(),/第 1–22 词/);
+  assert.match(await page.locator('label.unit').last().innerText(),/第 669–688 词/);
+  await page.locator('[data-unit="2"]').check();await page.getByRole('button',{name:'完成选择',exact:true}).click();
+  assert.match(await page.locator('.scope-panel').innerText(),/Day 2 · 原PDF第 23–43 词/);
+  await page.getByLabel('每组词量').selectOption('all');
+  const all=Number(await page.locator('.round-numbers strong').innerText());await page.locator('#extras').uncheck();
+  assert.equal(await page.locator('.round-numbers strong').innerText(),'21');assert.ok(all>21);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+});
+
+test('uncovered application uses a saved original sentence with explicit self-review, never automatic correct',async t=>{
+  const page=await pageFor(t);
+  const entry=await page.evaluate(k=>{const e=VOCAB_DATA.entries.find(e=>VocabEngine.exercise(e,VOCAB_EXERCISES).type==='compose');const prefs={...VocabEngine.defaults(VOCAB_DATA),mode:'use',batch:'all',books:[e.bookId],units:{[e.bookId]:[e.unit]}};const session=VocabEngine.makeSession([e],prefs,'normal',[],VOCAB_EXERCISES);localStorage.setItem(k,JSON.stringify({revision:1,prefs,events:[],session}));return e;},KEY);
+  await page.reload();await page.getByRole('button',{name:'接着学 →',exact:true}).click();
+  await page.locator('#composition').fill('I use '+entry.word+' in this example.');
+  await page.reload();await page.getByRole('button',{name:'接着学 →',exact:true}).click();assert.match(await page.locator('#composition').inputValue(),/in this example/);
+  await page.locator('#compose-check').click();assert.match(await page.locator('.compose-task').innerText(),/不自动判语法/);await page.locator('#compose-done').click();
+  assert.match(await page.locator('.feedback').innerText(),/自评/);
+  const events=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)).events,KEY);assert.equal(events[0].result,'self');assert.equal(events[0].skill,'use');
+});
+
+async function finishRecording(page){
+  await page.locator('#record-start').click();await page.waitForFunction(()=>document.getElementById('record-status').textContent.includes('正在录音'));
+  await new Promise(r=>setTimeout(r,1100));await page.locator('#record-stop').click();
+  await page.waitForFunction(()=>!document.getElementById('record-replay').disabled);assert.ok(await page.locator('#oral-done').isDisabled());
+  await page.locator('#record-replay').click();await page.waitForFunction(()=>!document.getElementById('oral-done').disabled);
+}
+test('real browser records synthetic audio, requires completed playback and releases microphone on pause',{timeout:30000},async t=>{
+  const page=await pageFor(t);await page.context().grantPermissions(['microphone']);
+  await page.addInitScript(()=>{const original=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);navigator.mediaDevices.getUserMedia=async c=>{const s=await original(c);window.__testStream=s;return s;};});
+  await page.reload();await page.getByLabel('训练方式').selectOption('aloud');await page.getByRole('button',{name:'开始练习 →',exact:true}).click();
+  assert.ok(await page.locator('#oral-done').isDisabled());await finishRecording(page);
+  assert.equal(await page.evaluate(()=>__testStream.getTracks()[0].readyState),'ended');await page.locator('#oral-done').click();
+  const saved=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),KEY);assert.equal(saved.events[0].result,'self');assert.equal(saved.events[0].skill,'aloud');
+  await page.locator('[data-action="next"]').click();await page.locator('#record-start').click();await page.waitForFunction(()=>document.getElementById('record-status').textContent.includes('正在录音'));
+  await page.locator('[data-action="pause"]').click();assert.equal(await page.evaluate(()=>__testStream.getTracks()[0].readyState),'ended');
+});
+test('two-turn dialogue saves its turn, requires a separate recording for each turn and keeps self assessment',{timeout:30000},async t=>{
+  const page=await pageFor(t);await page.context().grantPermissions(['microphone']);await page.getByLabel('训练方式').selectOption('dialogue');await page.getByRole('button',{name:'开始练习 →',exact:true}).click();
+  assert.match(await page.locator('.question').innerText(),/第 1 \/ 2 轮/);await finishRecording(page);await page.locator('#oral-done').click();assert.match(await page.locator('.question').innerText(),/第 2 \/ 2 轮/);assert.ok(await page.locator('#oral-done').isDisabled());
+  await page.locator('[data-action="pause"]').click();await page.reload();await page.getByRole('button',{name:'接着学 →',exact:true}).click();assert.match(await page.locator('.question').innerText(),/第 2 \/ 2 轮/);
+  await finishRecording(page);await page.locator('#oral-done').click();const saved=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),KEY);assert.equal(saved.events.length,1);assert.equal(saved.events[0].skill,'dialogue');assert.equal(saved.events[0].result,'self');
+});
+test('denied or delayed microphone permission does not advance or leave a live microphone after navigating away',async t=>{
+  const page=await pageFor(t);
+  await page.evaluate(()=>{navigator.mediaDevices.getUserMedia=()=>Promise.reject(new DOMException('Denied','NotAllowedError'));});
+  await page.getByLabel('训练方式').selectOption('aloud');await page.getByRole('button',{name:'开始练习 →',exact:true}).click();await page.locator('#record-start').click();
+  await page.waitForFunction(()=>document.getElementById('notice').textContent.includes('麦克风权限'));assert.ok(await page.locator('#oral-done').isDisabled());
+  assert.equal(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)).events.length,KEY),0);
+  await page.evaluate(()=>{navigator.mediaDevices.getUserMedia=()=>new Promise(r=>{window.resolveMic=r;});});await page.locator('#record-start').click();await page.locator('[data-action="pause"]').click();
+  await page.evaluate(()=>{window.trackStopped=false;resolveMic({getTracks:()=>[{stop(){window.trackStopped=true;}}]});});await page.waitForFunction(()=>window.trackStopped);
 });

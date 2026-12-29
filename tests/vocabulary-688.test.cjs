@@ -34,7 +34,7 @@ test('all source examples are available, retain inflected answers and take prece
   }
   const write=entries.find(e=>e.word==='write'),ex=E.exercise(write,X);
   assert.ok(E.check(write,'writing',ex.answers));assert.equal(E.check(write,'write',ex.answers),false);
-  assert.equal(E.exercise({id:'existing-book',word:'write'},X),X.write);
+  assert.equal(E.exercise({id:'existing-book',word:'write'},X).type,'compose');
 });
 test('every entry has a nonempty local MP3, with the same spelling sharing the same audio file',()=>{
   const manifest=context.window.VOCAB_AUDIO_FILES;

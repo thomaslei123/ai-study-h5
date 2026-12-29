@@ -31,8 +31,9 @@
     function status(message){if(options.status)options.status(message);}
     function error(message){clearTimeout(timer);status(message);options.error(message);}
     function stop(){generation++;clearTimeout(timer);player.pause();player.removeAttribute('src');player.load();player.onplaying=null;player.onerror=null;player.onended=null;if(root.speechSynthesis)root.speechSynthesis.cancel();utterance=null;}
-    function play(word){
+    function play(word,forceSystem){
       stop();var token=generation,prefs=preferences(options.preferences()),rate=prefs.rate;
+      if(forceSystem)prefs.source='system';
       function current(){return token===generation;}
       if(prefs.source==='system'){
         if(!root.speechSynthesis||!root.SpeechSynthesisUtterance){error('此浏览器没有设备语音，请用 Safari、Edge 或 Chrome 打开，也可手动选择备用录音。');return;}
@@ -61,7 +62,7 @@
       if(promise&&promise.catch)promise.catch(function(ev){if(!current()||ev.name==='AbortError')return;error(ev.name==='NotAllowedError'?'浏览器阻止了播放，请再次点击播放按钮；仍失败时请用 Safari 或系统浏览器打开。':'音频未能播放。请检查网络后重试，或切换设备英语音色。');});
       timer=setTimeout(function(){if(current()){stop();error('音频加载较慢，请检查网络后重新点击播放。');}},12000);
     }
-    return {play:play,stop:stop};
+    return {play:play,playText:function(text){play(text,true);},stop:stop};
   }
   root.VocabAudio={create:create,englishVoices:englishVoices,selectVoice:selectVoice,preferences:preferences};
 })(window);

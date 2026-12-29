@@ -1,10 +1,10 @@
 /* Deterministic, DOM-free training rules. Also used by the Node tests. */
 (function (root) {
   'use strict';
-  var SKILLS = { read: '词义', listen: '听辨', write: '拼写', dictate: '听写', speak: '口语', use: '应用' };
-  var ACTIVE_SKILLS = ['listen', 'read', 'write', 'dictate', 'use'];
+  var SKILLS = { read: '词义', listen: '听辨', write: '拼写', dictate: '听写', speak: '历史口语', aloud: '朗读', dialogue: '对话', use: '应用' };
+  var ACTIVE_SKILLS = ['listen', 'read', 'write', 'dictate', 'aloud', 'dialogue', 'use'];
   var BATCH_SIZES = [6, 10, 15, 20];
-  var MODES = { mixed: '混考 · 听、读、写、用', listen: '听 · 听音辨义', read: '读 · 看词辨义', write: '写 · 看义拼写', dictate: '听写 · 听音拼写', use: '用 · 情境填空' };
+  var MODES = { mixed: '混考 · 听、读、写、说、用', listen: '听 · 听音辨义', read: '辨义 · 看词选义', aloud: '读 · 朗读与回听', dialogue: '说 · 双轮口语对话', write: '写 · 看义拼写', dictate: '听写 · 听音拼写', use: '用 · 情境填空 / 造句' };
   var FAIL = ['wrong', 'forgot', 'hinted', 'uncertain', 'manual'];
   function normalize(s) {
     return String(s || '').normalize('NFKC').toLowerCase().replace(/[’‘]/g, "'")
@@ -21,6 +21,7 @@
   }
   function defaults(data) { return { books: [data.books[0].id], units: {}, random: false, extras: false, core: false, mode: 'mixed', batch: 6, version: 2 }; }
   function normalizeBatch(value) {
+    if(value==='all')return 'all';
     var size = Number(value);
     return BATCH_SIZES.indexOf(size) >= 0 ? size : 6;
   }
@@ -83,18 +84,29 @@
     });
     return out;
   }
-  function exercise(entry, exercises) { return exercises[entry.id] || exercises[entry.word]; }
+  function exercise(entry, exercises) {
+    return exercises[entry.id] || exercises[entry.word] || {type:'compose',prompt:'用“'+entry.word+'”写一句与你的生活、学习或一个具体情境有关的完整英文句子。可按需要改变词形或替换 sb / sth。',checklist:'检查：词义是否合适；主语和动词是否完整；时态、单复数和拼写是否正确。'};
+  }
+  function batchSize(value, total) { return normalizeBatch(value)==='all'?Math.max(1,total):normalizeBatch(value); }
+  function dialogue(entry, exercises) {
+    if(entry.dialogue)return entry.dialogue;
+    var ex=exercise(entry,exercises);
+    return {title:'词汇交流 · 两轮对话',turns:[
+      {partner:'Can you give me an example using "'+entry.word+'"?',instruction:'用目标词说一句完整的话，回答对方。',model:ex.sentence?ex.sentence.replace('____',ex.answers[0]):'',translation:ex.chinese||''},
+      {partner:'Can you give me another example from your own life?',instruction:'再用目标词说一个自己的例子；不要只重复刚才的句子。',model:'',translation:''}
+    ]};
+  }
   function mixedTasks(entries, exercises) {
     var tasks = [], lastSkill = null;
     var queue = entries.map(function(e, i) { return { entry:e, order:i, stage:0, last:-100,
-      skills: exercise(e, exercises) ? ['listen','write','read','use'] : ['listen','write','read'] }; });
+      skills: ['listen','write','read','aloud','use','dialogue'] }; });
     while (queue.some(function(q) { return q.stage < q.skills.length; })) {
       var pending = queue.filter(function(q) { return q.stage < q.skills.length; });
       // Leave at least two other questions between appearances whenever the group allows it.
       var candidates = pending.filter(function(q) { return tasks.length - q.last >= 3; });
       if (!candidates.length) candidates = pending;
       candidates.sort(function(a,b) {
-        var offsets = [0,4,10,16];
+        var offsets = [0,4,10,16,22,28];
         var score = function(q) { return q.order * 2 + offsets[q.stage] + (q.skills[q.stage] === lastSkill ? 1.5 : 0); };
         return score(a)-score(b) || a.order-b.order;
       });
@@ -104,7 +116,7 @@
     return tasks;
   }
   function roundEnd(session, start) {
-    return (session.roundEnds || []).find(function(end) { return end > start; }) || Math.min(start+normalizeBatch(session.prefs.batch),session.tasks.length);
+    return (session.roundEnds || []).find(function(end) { return end > start; }) || Math.min(start+batchSize(session.prefs.batch,session.tasks.length),session.tasks.length);
   }
   function makeSession(entries, prefs, kind, events, exercises, now) {
     // Stored settings and callers must never give the grouping loop a zero/invalid step.
@@ -119,15 +131,17 @@
       });
       if (prefs.random) tasks = shuffle(tasks);
     } else if (skill === 'mixed') {
-      for (var i=0; i<ordered.length; i+=prefs.batch) {
-        tasks = tasks.concat(mixedTasks(ordered.slice(i,i+prefs.batch),exercises));
+      var group=batchSize(prefs.batch,ordered.length);
+      for (var i=0; i<ordered.length; i+=group) {
+        // An all-words round still spaces practice in small windows, avoiding a quadratic queue.
+        for(var j=i;j<Math.min(i+group,ordered.length);j+=20)tasks=tasks.concat(mixedTasks(ordered.slice(j,Math.min(j+20,i+group,ordered.length)),exercises));
         ends.push(tasks.length);
       }
     } else {
       ordered.forEach(function (e) { if (ACTIVE_SKILLS.indexOf(skill)>=0 && (skill !== 'use' || exercise(e, exercises))) tasks.push({ entryId:e.id, skill:skill }); });
     }
     return { id:uid(), createdAt:now || Date.now(), kind:kind, prefs:JSON.parse(JSON.stringify(prefs)), tasks:tasks,
-      roundEnds:ends, index:0, roundStart:0, roundEnd:ends[0] || Math.min(prefs.batch,tasks.length), answers:[], hint:false, revealed:false, optionIds:null };
+      roundEnds:ends, index:0, roundStart:0, roundEnd:ends[0] || Math.min(batchSize(prefs.batch,tasks.length),tasks.length), answers:[], hint:false, revealed:false, optionIds:null };
   }
   function validateBackup(raw, data) {
     if (!raw || raw.format !== 'weekend-vocab-v1' || !Array.isArray(raw.events) || raw.events.length > 100000) throw new Error('不是有效的单词学习备份。');
@@ -139,7 +153,7 @@
     });
     return raw.events.map(function(e){return {id:e.id,entryId:e.entryId,skill:e.skill,result:e.result,at:e.at,answer:e.answer,source:e.source==='self'?'self':'rule'};});
   }
-  var api = { SKILLS:SKILLS, ACTIVE_SKILLS:ACTIVE_SKILLS, BATCH_SIZES:BATCH_SIZES, normalizeBatch:normalizeBatch, MODES:MODES, upgrade:upgrade, mixedTasks:mixedTasks, exercise:exercise, roundEnd:roundEnd, FAIL:FAIL, uid:uid, normalize:normalize, shuffle:shuffle, defaults:defaults, selection:selection,
+  var api = { SKILLS:SKILLS, ACTIVE_SKILLS:ACTIVE_SKILLS, BATCH_SIZES:BATCH_SIZES, normalizeBatch:normalizeBatch, MODES:MODES, upgrade:upgrade, mixedTasks:mixedTasks, exercise:exercise, batchSize:batchSize, dialogue:dialogue, roundEnd:roundEnd, FAIL:FAIL, uid:uid, normalize:normalize, shuffle:shuffle, defaults:defaults, selection:selection,
     check:check, day:day, reviewDate:reviewDate, states:states, makeSession:makeSession, validateBackup:validateBackup };
   root.VocabEngine = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

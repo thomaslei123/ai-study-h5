@@ -32,7 +32,7 @@ test('each book defaults to Unit 1; Starter units and explicit units stay inside
       p.units[b.id]=[u.id];const words=E.selection(D,p,true);
       assert.ok(words.length>0);assert.ok(words.every(e=>e.bookId===b.id&&e.unit===u.id));
       const s=E.makeSession(words,p,'normal',[],X);
-      for(const e of words){assert.deepEqual(s.tasks.filter(t=>t.entryId===e.id).map(t=>t.skill),X[e.word]?['listen','write','read','use']:['listen','write','read']);}
+      for(const e of words){assert.deepEqual(s.tasks.filter(t=>t.entryId===e.id).map(t=>t.skill),['listen','write','read','aloud','use','dialogue']);}
     }
   }
 });
