@@ -60,7 +60,8 @@ async function vocabScore(request, env) {
           ? pick(await callGLM(c, [{ role: 'system', content: sys }, { role: 'user', content: user }], 0.2, 1200))
           : pick(await callDeepSeek(c, [{ role: 'system', content: sys }, { role: 'user', content: user }]));
       const raw = parseJSON(text);
-      const score = Math.max(0, Math.min(100, Math.round(Number(raw.score) || 0)));
+      const score = raw.score;
+      if(!Number.isInteger(score)||score<0||score>100||!raw.feedback)throw new Error('无有效评分');
       return json({
         kind: kind, score: score, passed: score >= 70,
         feedback: String(raw.feedback || raw.comment || '请根据提示再练一次。').slice(0, 1000),

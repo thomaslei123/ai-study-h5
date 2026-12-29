@@ -1,10 +1,10 @@
 /* Deterministic, DOM-free training rules. Also used by the Node tests. */
 (function (root) {
   'use strict';
-  var SKILLS = { read: '词义', listen: '听辨', write: '拼写', dictate: '听写', speak: '历史口语', aloud: '朗读', dialogue: '对话', listenDialogue: '听句对话', use: '应用' };
-  var ACTIVE_SKILLS = ['listen', 'read', 'write', 'dictate', 'aloud', 'dialogue', 'listenDialogue', 'use'];
+  var SKILLS = { read: '词义', listen: '听辨', write: '拼写', dictate: '听写', speak: '历史口语', aloud: '朗读', dialogue: '对话', listenDialogue: '听句对话', compose:'造句', use: '应用' };
+  var ACTIVE_SKILLS = ['listen', 'read', 'write', 'dictate', 'aloud', 'dialogue', 'listenDialogue', 'compose', 'use'];
   var BATCH_SIZES = [6, 10, 15, 20];
-  var MODES = { mixed: '混考 · 听、读、写、说、用', listen: '听 · 听音辨义', read: '辨义 · 看词选义', aloud: '读 · 朗读与回听', dialogue: '说 · 双轮口语对话', listenDialogue: '听句对话 · 听后作答', write: '写 · 看义拼写', dictate: '听写 · 听音拼写', use: '用 · 情境填空 / 造句' };
+  var MODES = { mixed: '混考 · 听、读、写、说、用', listen: '听 · 听音辨义', read: '辨义 · 看词选义', aloud: '读 · 朗读与回听', dialogue: '说 · 双轮口语对话', listenDialogue: '听句对话 · 听后作答', write: '写 · 看义拼写', dictate: '听写 · 听音拼写', compose:'造句 · AI 批改', use: '用 · 情境填空 / 造句' };
   var FAIL = ['wrong', 'forgot', 'hinted', 'uncertain', 'manual'];
   function normalize(s) {
     return String(s || '').normalize('NFKC').toLowerCase().replace(/[’‘]/g, "'")
@@ -116,7 +116,7 @@
       var candidates = pending.filter(function(q) { return tasks.length - q.last >= 3; });
       if (!candidates.length) candidates = pending;
       candidates.sort(function(a,b) {
-        var offsets = [0,4,10,16,22,28];
+        var offsets = [0,4,10,16,22,28,34];
         var score = function(q) { return q.order * 2 + offsets[q.stage] + (q.skills[q.stage] === lastSkill ? 1.5 : 0); };
         return score(a)-score(b) || a.order-b.order;
       });
