@@ -56,7 +56,8 @@
     if(score)score.disabled=!state.heard||state.recording||state.pending||state.scoring;
     if(done)done.disabled=!state.heard||state.recording||state.pending;
     if(transcript&&state.transcript&&!transcript.value)transcript.value=state.transcript;
-    if(label)label.textContent=state.pending?'正在处理录音…':state.recording?'正在录音，最长 60 秒…':state.heard?'已回听。请自查发音与表达，再继续。':state.ready?'录音完成，请完整回听一次。':'先听示范，再录音并回听。录音仅本机临时保存，离开本题会清除。';
+    var picker=document.getElementById('mic-select');if(picker)picker.disabled=state.pending||state.recording;
+    if(label)label.textContent=state.silent?'未录到声音，请检查麦克风静音键，或换一个输入设备重录。':state.pending?'正在处理录音…':state.recording?'正在录音 · '+(state.device||'默认麦克风')+' · 最长 60 秒':state.heard?'已回听。请自查发音与表达，再继续。':state.ready?'录音完成，请完整回听一次。':'先听示范，再录音并回听。录音仅本机临时保存，离开本题会清除。';
   }
   function go(next) { stopMedia(); view=next; search='';currentFilter='all';listPage=0;render();window.scrollTo(0,0); }
   function navState() {
@@ -196,7 +197,7 @@
       h+='<p class="small">先读目标词'+(ex.sentence?'，再读下面的例句。':'，再尝试用它说一句话。')+'</p>';
       if(ex.sentence)h+='<div class="dialogue-line"><p lang="en">'+esc(ex.sentence.replace('____',ex.answers[0]))+'</p><p class="small muted">'+esc(ex.chinese)+'</p><button data-demo="example">▶ 听例句</button></div>';
     }
-    h+='<div class="record-actions"><button id="record-start">开始录音 / 重录</button><button id="record-stop" disabled>停止录音</button><button id="record-replay" disabled>回放录音</button></div><p id="record-status" class="small muted" role="status"></p><label class="field-label">AI评分用的识别文字（可手动修正）<input id="oral-transcript" type="text" maxlength="1000" placeholder="例如：I use this word in a sentence." value="'+esc(s.oralTranscript||'')+'"></label><p class="small muted">先回放确认录音，再填写或核对识别文字。AI评分会把文字与目标表达比较，评分只提交文字，不评价音准。</p><div class="toolbar"><button id="oral-ai-score">AI评分</button><button class="primary" id="oral-done" disabled>'+(t.skill==='dialogue'&&!(s.dialogueTurn||0)?'已回听，进入第 2 轮':'已回听，记录自评完成')+'</button></div>'+aiResultHtml(s.aiResult);
+    h+='<div class="record-actions"><select id="mic-select" aria-label="录音输入设备" style="max-width:100%"><option value="">系统默认麦克风</option></select><label class="setting"><input type="checkbox" id="mic-asr">同时语音识别（可选）</label></div><div class="record-actions"><button id="record-start">开始录音 / 重录</button><button id="record-stop" disabled>停止录音</button><button id="record-replay" disabled>回放录音</button></div><p id="record-status" class="small muted" role="status"></p><label class="field-label">AI评分用的识别文字（可手动修正）<input id="oral-transcript" type="text" maxlength="1000" placeholder="例如：I use this word in a sentence." value="'+esc(s.oralTranscript||'')+'"></label><p class="small muted">先回放确认录音，再填写或核对识别文字。AI评分会把文字与目标表达比较，评分只提交文字，不评价音准。</p><div class="toolbar"><button id="oral-ai-score">AI评分</button><button class="primary" id="oral-done" disabled>'+(t.skill==='dialogue'&&!(s.dialogueTurn||0)?'已回听，进入第 2 轮':'已回听，记录自评完成')+'</button></div>'+aiResultHtml(s.aiResult);
     return h;
   }
   function composeView(e,ex,s){
@@ -210,7 +211,9 @@
     var record=document.getElementById('record-start');
     if(record){
       updateRecording(speaking.state());
-      record.onclick=function(){audio.stop();speaking.record();};
+      record.onclick=function(){audio.stop();document.getElementById('oral-transcript').value='';
+        if(db.session.aiResult||db.session.oralTranscript){change(function(n){n.session.aiResult=null;n.session.oralTranscript='';});app.querySelector('.ai-result')?.remove();}
+        speaking.record(document.getElementById('mic-select').value,document.getElementById('mic-asr').checked);};
       document.getElementById('record-stop').onclick=speaking.stop;
       document.getElementById('record-replay').onclick=function(){audio.stop();speaking.replay();};
       var oralScore=document.getElementById('oral-ai-score'),transcript=document.getElementById('oral-transcript');
