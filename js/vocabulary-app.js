@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  var D = window.VOCAB_DATA, E = window.VocabEngine, X = window.VOCAB_EXERCISES;
+  var D = window.VOCAB_DATA, E = window.VocabEngine, X = window.VOCAB_EXERCISES, A = window.VocabAI;
   var KEY = 'aikefu.vocabulary.v1', app = document.getElementById('vocab-app');
   var byId = {}; D.entries.forEach(function(e){byId[e.id]=e;});
   var db = { revision:0, prefs:E.defaults(D), events:[], session:null };
@@ -49,11 +49,13 @@
   var speaking=window.VocabSpeaking.create({error:function(message){notice(message,true);},update:updateRecording});
   function stopMedia() { audio.stop();speaking.clear(); }
   function updateRecording(state){
-    var record=document.getElementById('record-start'),stop=document.getElementById('record-stop'),replay=document.getElementById('record-replay'),done=document.getElementById('oral-done'),label=document.getElementById('record-status');
+    var record=document.getElementById('record-start'),stop=document.getElementById('record-stop'),replay=document.getElementById('record-replay'),score=document.getElementById('oral-ai-score'),done=document.getElementById('oral-done'),label=document.getElementById('record-status'),transcript=document.getElementById('oral-transcript');
     if(record)record.disabled=state.recording||state.pending;
     if(stop)stop.disabled=!state.recording||state.pending;
     if(replay)replay.disabled=!state.ready||state.recording||state.pending;
+    if(score)score.disabled=!state.heard||state.recording||state.pending||state.scoring;
     if(done)done.disabled=!state.heard||state.recording||state.pending;
+    if(transcript&&state.transcript&&!transcript.value)transcript.value=state.transcript;
     if(label)label.textContent=state.pending?'正在处理录音…':state.recording?'正在录音，最长 60 秒…':state.heard?'已回听。请自查发音与表达，再继续。':state.ready?'录音完成，请完整回听一次。':'先听示范，再录音并回听。录音仅本机临时保存，离开本题会清除。';
   }
   function go(next) { stopMedia(); view=next; search='';currentFilter='all';listPage=0;render();window.scrollTo(0,0); }
@@ -85,16 +87,16 @@
   function selectView() {
     var selected=pool(false),all=pool(true),mixed=db.prefs.mode==='mixed';
     var eligible=selected,sample=eligible.slice(0,E.batchSize(db.prefs.batch,eligible.length));
-    var count=mixed?sample.length*6:sample.length;
-    var h='<div class="setup-screen"><div class="compact-heading"><div><p class="eyebrow">WEEKEND PRACTICE</p><h1>选好范围，直接开练。</h1></div><span class="pill">听 · 读 · 写 · 说 · 用</span></div>';
+    var count=mixed?sample.length*7:sample.length;
+    var h='<div class="setup-screen"><div class="compact-heading"><div><p class="eyebrow">WEEKEND PRACTICE</p><h1>选好范围，直接开练。</h1></div><span class="pill">听 · 读 · 写 · 说 · 用 · 对话</span></div>';
     if(loadFailed)h+='<div class="hint-box">旧记录读取异常，请到学习记录导出检查。</div>';
     h+=resumeBanner()+'<div class="setup-grid"><div class="setup-main"><section class="panel scope-panel"><div class="panel-heading"><h2>当前教材与单元</h2><button data-action="open-picker" aria-haspopup="dialog">更改选择</button></div>'+scopeSummary(db.prefs)+'</section>';
     h+='<section class="panel setup-settings"><div class="setting-row"><label class="field-label">训练方式<select id="mode">'+Object.keys(E.MODES).map(function(k){return '<option value="'+k+'" '+(db.prefs.mode===k?'selected':'')+'>'+E.MODES[k]+'</option>';}).join('')+'</select></label><label class="field-label">每组词量<select id="batch">'+E.BATCH_SIZES.concat(['all']).map(function(n){return '<option value="'+n+'" '+(db.prefs.batch===n?'selected':'')+'>'+(n==='all'?'全部所选（'+eligible.length+' 词）':n+' 个词')+'</option>';}).join('')+'</select></label></div>';
     h+='<div class="check-settings"><label class="setting"><input id="random" type="checkbox" '+(db.prefs.random?'checked':'')+'>随机打乱单词顺序</label><label class="setting"><input id="core" type="checkbox" '+(db.prefs.core?'checked':'')+'>只练重点词</label><label class="setting"><input id="extras" type="checkbox" '+(db.prefs.extras?'checked':'')+'>加入拓展词</label></div></section>';
     h+='<section class="mix-explainer"><div><b>'+(mixed?'同一个词，隔几题再见。':'专项练习，集中突破。')+'</b><p class="small muted">'+(mixed?'穿插听辨、拼写、辨义、朗读、应用与两轮对话。':'本轮只练所选题型；也可以随时切回混考。')+'</p></div>';
-    if(mixed)h+='<div class="mix-sequence"><span>词 A · 听</span><i>其他词</i><span>词 A · 写</span><i>其他词</i><span>词 A · 读 / 说 / 用</span></div>';
+    if(mixed)h+='<div class="mix-sequence"><span>词 A · 听</span><i>其他词</i><span>词 A · 写</span><i>其他词</i><span>词 A · 读 / 说 / 用 / 听句对话</span></div>';
     h+='</section></div><aside class="launch-panel"><div><p class="eyebrow">THIS ROUND</p><h2>这一组</h2><div class="round-numbers"><strong>'+sample.length+'</strong><span>个词</span><b>'+count+'</b><span>道题</span></div><p>'+esc(E.MODES[db.prefs.mode])+'</p><p class="small">'+(db.prefs.random?'随机引入新词':'按教材顺序引入新词')+'</p></div><div class="launch-actions"><button class="primary full" data-action="start" '+(!eligible.length||loadFailed?'disabled':'')+'>开始'+(mixed?'混考':'练习')+' →</button><button class="full" data-action="words">完整词表 · '+all.length+' 个词</button></div><p class="small">所选范围共 '+eligible.length+' 个可练词条。朗读 / 对话需要录音回听。</p></aside></div>';
-    h+='<p class="setup-note">答错、看提示、想不起来都会加入待巩固。'+(mixed?'每词六项；朗读、对话和自由造句记为自评，不计自动答对。':'')+'</p></div>';
+    h+='<p class="setup-note">答错、看提示、想不起来都会加入待巩固。'+(mixed?'每词七项；朗读、对话和自由造句记为自评，不计自动答对。':'')+'</p></div>';
     return h;
   }
   function pickerView() {
@@ -147,7 +149,7 @@
   function mistakesView() {
     var all=pool(true),ids=new Set(all.map(function(e){return e.id;})),status=E.states(db.events),weak=countWeak().filter(function(s){return ids.has(s.entryId);});
     var list=all.filter(function(e){return weak.some(function(s){return s.entryId===e.id;});});
-    return '<div class="library-screen">'+hero('待巩固词',esc(scopeText())+' · 只复习所选范围')+'<div class="toolbar"><button class="primary" data-action="review" '+(!weak.length?'disabled':'')+'>复习薄弱项（'+weak.length+'）</button><button data-action="select">更换范围</button><span class="small muted">当天答对保留，跨日复测后逐步移出。</span></div>'+paginated(list,function(e){return wordCard(e,status);})+'</div>';
+    return '<div class="library-screen">'+hero('待巩固词',esc(scopeText())+' · 只复习所选范围')+'<div class="toolbar"><button class="primary" data-action="review" '+(!weak.length?'disabled':'')+'>复习薄弱项（'+weak.length+'）</button><button data-action="select">更换范围</button><span class="small muted">下一次独立答对后移出，借助提示仍保留。</span></div>'+paginated(list,function(e){return wordCard(e,status);})+'</div>';
   }
   function reportView() {
     var events=db.events,weak=countWeak(),today=E.day(Date.now());
@@ -158,7 +160,7 @@
         h+='<div class="skill-row"><span>'+E.SKILLS[skill]+'</span><div class="skill-bar"><i style="width:'+(graded?Math.round(c/graded*100):0)+'%"></i></div><span class="small muted">'+(graded?c+'/'+graded:'未评分')+(selfCount?' · 自评 '+selfCount+' 次':'')+'</span></div>';
       });h+='<p class="small muted">答对次数不代表长期掌握。'+weak.filter(function(s){return s.due<=Date.now();}).length+' 个薄弱项目已到复习时间。</p></section>';
     }else if(reportTab==='settings'){
-      h+='<section class="panel settings-panel"><h2>进度自动保存</h2><p>当前题目、混考顺序、错词和未提交草稿都会保存在本机。下次打开，点击“接着学”。</p><p class="small muted">换设备请导出文件，再到另一台设备导入。当前没有自动云同步。</p><div class="toolbar"><button data-action="export">导出学习记录</button><button data-action="import">导入并合并记录</button></div><input type="file" id="import-file" accept="application/json,.json" hidden><div class="reset-setting"><div><h3>重新开始</h3><p class="small muted">清空本机单词进度、错词与设置，恢复 Unit 1 和默认混考。</p></div><button class="danger" data-action="reset">重置单词学习</button></div>'+(loadFailed?'<button class="full danger" data-action="raw-export">导出无法读取的原记录</button>':'')+'</section>';
+       h+='<section class="panel settings-panel"><h2>进度自动保存</h2><p>当前题目、混考顺序、错词和未提交草稿都会保存在本机。下次打开，点击“接着学”。</p><p class="small muted">换设备请导出文件，再到另一台设备导入。当前没有自动云同步。</p><div class="toolbar"><button data-action="export">导出学习记录</button><button data-action="import">导入并合并记录</button></div><input type="file" id="import-file" accept="application/json,.json" hidden><hr><h3>AI评分接口</h3><p class="small muted">填入已部署的 AI 课辅 Worker 地址，例如 https://example.workers.dev。密钥只放在 Worker，网页不会保存密钥。</p><div class="endpoint-row"><input id="vocab-ai-endpoint" type="url" placeholder="https://你的-worker.workers.dev" value="'+esc(A.getEndpoint())+'"><button id="save-vocab-ai-endpoint" class="primary">保存地址</button></div><div class="reset-setting"><div><h3>重新开始</h3><p class="small muted">清空本机单词进度、错词与设置，恢复 Unit 1 和默认混考。</p></div><button class="danger" data-action="reset">重置单词学习</button></div>'+(loadFailed?'<button class="full danger" data-action="raw-export">导出无法读取的原记录</button>':'')+'</section>';
     }else{
       var size=window.innerWidth<600?5:6,sorted=events.slice().sort(function(a,b){return b.at-a.at;}),pages=Math.max(1,Math.ceil(sorted.length/size));historyPage=Math.min(historyPage,pages-1);
       h+='<section class="panel history-panel">'+sorted.slice(historyPage*size,(historyPage+1)*size).map(function(e){var labels={correct:'独立答对',wrong:'答错',forgot:'想不起来',hinted:'借助提示',uncertain:'还不确定',manual:'主动加入',self:'练习完成（自评）',pending:'待评测'};return '<div class="history"><div><b>'+esc(byId[e.entryId].word)+'</b><div class="small muted">'+esc(unitLabel(byId[e.entryId].bookId,byId[e.entryId].unit))+' · '+E.SKILLS[e.skill]+' · '+new Date(e.at).toLocaleString('zh-CN')+'</div></div><span>'+labels[e.result]+'</span></div>';}).join('')+(events.length?'':'<p class="empty">完成第一轮练习后，这里会留下记录。</p>')+'</section><div class="pagination"><button data-history="prev" '+(!historyPage?'disabled':'')+'>上一页</button><span>'+(historyPage+1)+' / '+pages+' 页</span><button data-history="next" '+(historyPage>=pages-1?'disabled':'')+'>下一页</button></div>';
@@ -180,21 +182,25 @@
       .filter(function(x){if(seen.has(x.meaning))return false;seen.add(x.meaning);return true;}).slice(0,3);
     change(function(next){next.session.optionIds=E.shuffle([e].concat(candidates)).map(function(x){return x.id;});});
   }
+  function aiResultHtml(result){
+    if(!result)return '';
+    return '<div class="ai-result '+(result.passed?'passed':'review')+'"><b>AI评分：'+result.score+' 分 · '+(result.passed?'达到 70 分':'建议再练')+'</b><p>'+esc(result.feedback)+'</p>'+(result.correction?'<p lang="en"><b>建议修改：</b>'+esc(result.correction)+'</p>':'')+(result.suggestions&&result.suggestions.length?'<ul>'+result.suggestions.map(function(x){return '<li>'+esc(x)+'</li>';}).join('')+'</ul>':'')+'</div>';
+  }
   function oralView(e,t,s){
-    var ex=E.exercise(e,X),dialogue=E.dialogue(e,X),turn=dialogue.turns[s.dialogueTurn||0],h='';
+    var ex=E.exercise(e,X),dialogue=t.skill==='listenDialogue'?E.listenDialogue(e,X):E.dialogue(e,X),turn=dialogue.turns[s.dialogueTurn||0],h='';
     h+='<div class="oral-target"><b lang="en">'+esc(e.word)+'</b><span>'+esc(e.meaning)+'</span><button data-speak="'+e.id+'">听单词</button></div>';
-    if(t.skill==='dialogue'){
-      h+='<p class="small muted">'+esc(dialogue.title)+' · 第 '+((s.dialogueTurn||0)+1)+' / 2 轮</p><div class="dialogue-line"><b>搭档</b><p lang="en">'+esc(turn.partner)+'</p><button data-demo="partner">▶ 听搭档</button></div><p>'+esc(turn.instruction)+'</p>';
+    if(t.skill==='dialogue'||t.skill==='listenDialogue'){
+      h+='<p class="small muted">'+esc(dialogue.title)+' · 第 '+((s.dialogueTurn||0)+1)+' / '+(t.skill==='listenDialogue'?1:2)+' 轮</p><div class="dialogue-line"><b>搭档</b><p lang="en">'+esc(turn.partner)+'</p><button data-demo="partner">▶ 听搭档</button></div><p>'+esc(turn.instruction)+'</p>';
       if(turn.model)h+='<details class="practice-example"><summary>参考回答（可换成自己的话）</summary><p lang="en">'+esc(turn.model)+'</p><p class="small muted">'+esc(turn.translation)+'</p><button data-demo="model">听参考回答</button></details>';
     }else{
       h+='<p class="small">先读目标词'+(ex.sentence?'，再读下面的例句。':'，再尝试用它说一句话。')+'</p>';
       if(ex.sentence)h+='<div class="dialogue-line"><p lang="en">'+esc(ex.sentence.replace('____',ex.answers[0]))+'</p><p class="small muted">'+esc(ex.chinese)+'</p><button data-demo="example">▶ 听例句</button></div>';
     }
-    h+='<div class="record-actions"><button id="record-start">开始录音 / 重录</button><button id="record-stop" disabled>停止录音</button><button id="record-replay" disabled>回放录音</button></div><p id="record-status" class="small muted" role="status"></p><p class="small muted">自查：是否完整说出、重音是否接近示范、表达是否通顺。本练习不做自动发音评分。</p><button class="primary" id="oral-done" disabled>'+(t.skill==='dialogue'&&!(s.dialogueTurn||0)?'已回听，进入第 2 轮':'已回听，记录自评完成')+'</button>';
+    h+='<div class="record-actions"><button id="record-start">开始录音 / 重录</button><button id="record-stop" disabled>停止录音</button><button id="record-replay" disabled>回放录音</button></div><p id="record-status" class="small muted" role="status"></p><label class="field-label">AI评分用的识别文字（可手动修正）<input id="oral-transcript" type="text" maxlength="1000" placeholder="例如：I use this word in a sentence." value="'+esc(s.oralTranscript||'')+'"></label><p class="small muted">先回放确认录音，再填写或核对识别文字。AI评分会把文字与目标表达比较，录音只在点击评分后发送到已配置的后端。</p><div class="toolbar"><button id="oral-ai-score">AI评分</button><button class="primary" id="oral-done" disabled>'+(t.skill==='dialogue'&&!(s.dialogueTurn||0)?'已回听，进入第 2 轮':'已回听，记录自评完成')+'</button></div>'+aiResultHtml(s.aiResult);
     return h;
   }
   function composeView(e,ex,s){
-    return '<div class="compose-task"><p>'+esc(ex.prompt)+'</p><p class="small muted">词义：'+esc(e.meaning)+'</p><textarea id="composition" aria-label="应用造句" placeholder="写一句完整的英文，而不只是单词" rows="3" maxlength="1000" autocapitalize="none" spellcheck="false">'+esc(s.draft||'')+'</textarea>'+(s.composeReview?'<div class="hint-box"><p>'+esc(ex.checklist)+'</p><p class="small">这是自由造句，系统不自动判语法或词义。可请家长或老师复核。</p><button id="compose-done" class="primary">已自查，记录完成</button><button data-action="uncertain-compose">还不确定，加入待巩固</button></div>':'<button id="compose-check" class="primary">提交并自查</button>')+'</div>';
+    return '<div class="compose-task"><p>'+esc(ex.prompt)+'</p><p class="small muted">词义：'+esc(e.meaning)+'</p><textarea id="composition" aria-label="应用造句" placeholder="写一句完整的英文，而不只是单词" rows="3" maxlength="1000" autocapitalize="none" spellcheck="false">'+esc(s.draft||'')+'</textarea><div class="toolbar"><button id="compose-ai">AI评分并给修改建议</button><button id="compose-check">先自查</button></div>'+(s.composeReview?'<div class="hint-box"><p>'+esc(ex.checklist)+'</p><p class="small">未配置 AI 接口时不自动判语法。已配置时，AI评分只作学习建议，最后请自己确认词义和句意。</p><button id="compose-done" class="primary">已自查，记录完成</button><button data-action="uncertain-compose">还不确定，加入待巩固</button></div>':'')+aiResultHtml(s.aiResult)+'</div>';
   }
   function bindPractice(){
     var record=document.getElementById('record-start');
@@ -203,16 +209,29 @@
       record.onclick=function(){audio.stop();speaking.record();};
       document.getElementById('record-stop').onclick=speaking.stop;
       document.getElementById('record-replay').onclick=function(){audio.stop();speaking.replay();};
+      var oralScore=document.getElementById('oral-ai-score'),transcript=document.getElementById('oral-transcript');
+      if(transcript)transcript.oninput=function(){change(function(n){n.session.oralTranscript=transcript.value;});};
+      if(oralScore)oralScore.onclick=async function(){
+        var t=current(),e=byId[t.entryId],ex=E.exercise(e,X),d=t.skill==='listenDialogue'?E.listenDialogue(e,X):E.dialogue(e,X),turn=d.turns[db.session.dialogueTurn||0],value=(transcript&&transcript.value||speaking.state().transcript||'').trim();
+        if(!value){notice('请先填写或核对录音的识别文字。');return;}
+        if(!A.hasEndpoint()){notice('尚未配置 AI 评分接口，请到“记录与设置”填入后端地址。',true);return;}
+        oralScore.disabled=true;oralScore.textContent='评分中…';
+        var target=t.skill==='aloud'?(ex.sentence?ex.sentence.replace('____',ex.answers[0]):e.word):(turn.model||e.word);
+        try{
+          var result=await A.score({kind:t.skill==='listenDialogue'?'listenDialogue':t.skill==='dialogue'?'dialogue':'pronunciation',targetText:target,meaning:e.meaning,partner:turn.partner,answer:value},speaking.getBlob());
+          if(change(function(n){n.session.oralTranscript=value;n.session.aiResult=result;n.session.aiResultKind='oral';})){render();}
+        }catch(err){notice(err.message||'AI评分失败，请稍后重试。',true);oralScore.disabled=false;oralScore.textContent='AI评分';}
+      };
       document.getElementById('oral-done').onclick=function(){
         if(!speaking.state().heard)return;
         var t=current(),s=db.session;
-        if(t.skill==='dialogue'&&!(s.dialogueTurn||0)){if(change(function(n){n.session.dialogueTurn=1;})){stopMedia();render();}}
-        else answer('self',t.skill==='dialogue'?'已完成两轮录音与回听；自评，未评分':'已朗读并回听；自评，未评分');
+        if(t.skill==='dialogue'&&!(s.dialogueTurn||0)){if(change(function(n){n.session.dialogueTurn=1;n.session.aiResult=null;n.session.oralTranscript='';})){stopMedia();render();}}
+        else answer('self',t.skill==='dialogue'?'已完成两轮录音与回听；自评':'已朗读并回听；自评');
       };
     }
     app.querySelectorAll('[data-demo]').forEach(function(b){b.onclick=function(){
       if(speaking.state().recording||speaking.state().pending){notice('请先停止录音再听示范。');return;}
-      var e=byId[current().entryId],ex=E.exercise(e,X),turn=E.dialogue(e,X).turns[db.session.dialogueTurn||0];
+       var e=byId[current().entryId],ex=E.exercise(e,X),turn=(current().skill==='listenDialogue'?E.listenDialogue(e,X):E.dialogue(e,X)).turns[db.session.dialogueTurn||0];
       audio.playText(b.dataset.demo==='partner'?turn.partner:b.dataset.demo==='model'?turn.model:ex.sentence.replace('____',ex.answers[0]));
     };});
     var input=document.getElementById('composition');if(input)input.oninput=function(){change(function(n){n.session.draft=input.value;n.session.composeReview=false;});var done=document.getElementById('compose-done');if(done){render();document.getElementById('composition').focus();}};
@@ -221,6 +240,14 @@
       if(change(function(n){n.session.draft=value;n.session.composeReview=true;}))render();
     };
     var done=document.getElementById('compose-done');if(done)done.onclick=function(){if(db.session.composeReview)answer('self',db.session.draft);};
+    var aiButton=document.getElementById('compose-ai');if(aiButton)aiButton.onclick=async function(){
+      var value=input&&input.value.trim()||'',t=current(),e=byId[t.entryId];
+      if((value.match(/[A-Za-z]+(?:'[A-Za-z]+)?/g)||[]).length<3){notice('请先写完整的英文句子。');return;}
+      if(!A.hasEndpoint()){notice('尚未配置 AI 评分接口，请到“记录与设置”填入后端地址。',true);return;}
+      aiButton.disabled=true;aiButton.textContent='评分中…';
+      try{var result=await A.score({kind:'sentence',targetText:e.word,meaning:e.meaning,answer:value});if(change(function(n){n.session.draft=value;n.session.aiResult=result;n.session.aiResultKind='sentence';n.session.composeReview=true;}))render();}
+      catch(err){notice(err.message||'AI评分失败，请稍后重试。',true);aiButton.disabled=false;aiButton.textContent='AI评分并给修改建议';}
+    };
   }
   function studyView() {
     var s=db.session;
@@ -238,20 +265,20 @@
       if(t.skill==='use'&&ex.sentence)h+='<div class="example"><p lang="en">'+esc(ex.sentence.replace('____',ex.answers[0]))+'</p><p class="small muted">'+esc(ex.chinese)+' · '+esc(ex.source||'自编练习例句')+'</p></div>';
       h+='</div><div class="question-actions"><button data-speak="'+e.id+'">听正确读音</button>'+(good?'<button data-action="uncertain">还不确定</button>':'')+'<button class="primary" data-action="next">下一题 →</button></div>';
     }else{
-      var prompts={read:'看一看，选择正确的意思',listen:'听一听，选择正确的意思',write:'根据中文，拼出单词或词组',dictate:'听一听，写出你听到的词',aloud:'朗读单词与例句',dialogue:'与搭档进行两轮口语对话',use:'把单词用到句子里'};
+      var prompts={read:'看一看，选择正确的意思',listen:'听一听，选择正确的意思',write:'根据中文，拼出单词或词组',dictate:'听一听，写出你听到的词',aloud:'朗读单词与例句',dialogue:'与搭档进行两轮口语对话',listenDialogue:'听句子，再完成口语回答',use:'把单词用到句子里'};
       h+='<div class="question-content"><h2>'+prompts[t.skill]+'</h2>';
       if(['listen','dictate'].includes(t.skill))h+='<button class="speaker soft" data-speak="'+e.id+'">▶ 播放题目</button>';
       if(t.skill==='read')h+='<div class="prompt" lang="en">'+esc(e.word)+'</div>';
       if(t.skill==='write')h+='<div class="prompt">'+esc(e.meaning)+'</div>';
       if(t.skill==='use'&&ex.sentence)h+='<div class="prompt cloze" lang="en">'+esc(ex.sentence)+'</div><p class="context-translation">'+esc(ex.chinese)+'</p>';
-      if(['aloud','dialogue'].includes(t.skill))h+=oralView(e,t,s);
+      if(['aloud','dialogue','listenDialogue'].includes(t.skill))h+=oralView(e,t,s);
       if(t.skill==='use'&&ex.type==='compose')h+=composeView(e,ex,s);
       if(['listen','read'].includes(t.skill))h+='<div class="options">'+(s.optionIds||[]).map(function(id){return '<button data-answer-id="'+id+'">'+esc(byId[id].meaning)+'</button>';}).join('')+'</div>';
       if(['write','dictate'].includes(t.skill)||(t.skill==='use'&&ex.sentence))h+='<form id="answer-form"><input class="answer-field" id="answer" type="text" aria-label="输入英文答案" placeholder="输入英文答案" value="'+esc(s.draft||'')+'" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="200"><button class="primary" type="submit">提交答案</button></form>';
       if(s.hint)h+='<div class="hint-box">提示：'+esc(['listen','read'].includes(t.skill)?e.word+' · '+e.meaning:t.skill==='use'?'目标词：'+e.word:'开头是 '+e.word.slice(0,2)+'，共 '+e.word.length+' 个字符（含空格）')+'<span class="small"> · 已加入待巩固</span></div>';
       h+='</div><div class="help-actions"><button data-action="forgot">想不起来</button><button data-action="hint" '+(s.hint?'disabled':'')+'>给我提示</button><button class="link" data-action="skip">暂时跳过</button></div>';
     }
-    h+='</section><div class="study-caption"><span>'+esc(scopeText(s.prefs))+'</span><span>'+ (mixed?'听、读、写、说、用间隔穿插':'专项练习')+' · 本机自动保存</span></div></div>';
+    h+='</section><div class="study-caption"><span>'+esc(scopeText(s.prefs))+'</span><span>'+ (mixed?'听、读、写、说、用和听句对话间隔穿插':'专项练习')+' · 本机自动保存</span></div></div>';
     return h;
   }
   function roundView(s) {
@@ -262,15 +289,18 @@
   function answer(result,input) {
     var s=db.session,t=current();if(!s||!t||s.revealed)return;
     if(s.hint && (result==='correct'||result==='self'))result='hinted';
+    var ai=s.aiResult&&typeof s.aiResult.score==='number'?s.aiResult:null;
     var event={id:E.uid(),entryId:t.entryId,skill:t.skill,result:result,answer:String(input||'').slice(0,2000),at:Date.now(),source:result==='self'?'self':'rule'};
+    if(ai){event.aiScore=ai.score;event.aiPassed=!!ai.passed;event.aiFeedback=String(ai.feedback||'').slice(0,1000);event.aiKind=s.aiResultKind||ai.kind||'';}
     if(change(function(next){
       if(next.session.hintEventId)next.events=next.events.filter(function(ev){return ev.id!==next.session.hintEventId;});
       next.events.push(event);next.session.hintEventId=null;
-      next.session.answers.push({index:next.session.index,eventId:event.id,result:result,answer:event.answer});next.session.revealed=true;
+      next.session.answers.push({index:next.session.index,eventId:event.id,result:result,answer:event.answer,aiScore:event.aiScore});next.session.revealed=true;
+      next.session.aiResult=null;next.session.aiResultKind='';next.session.oralTranscript='';
     })){stopMedia();render();}
   }
   function advance() {
-    if(change(function(next){var s=next.session;s.index++;s.revealed=false;s.hint=false;s.hintEventId=null;s.optionIds=null;s.draft='';s.dialogueTurn=0;s.composeReview=false;})){stopMedia();render();window.scrollTo(0,0);}
+    if(change(function(next){var s=next.session;s.index++;s.revealed=false;s.hint=false;s.hintEventId=null;s.optionIds=null;s.draft='';s.dialogueTurn=0;s.composeReview=false;s.aiResult=null;s.aiResultKind='';s.oralTranscript='';})){stopMedia();render();window.scrollTo(0,0);}
   }
   function speak(e) { if(speaking.state().recording||speaking.state().pending){notice('请先停止录音再听示范。');return;}audio.play(e.word); }
   function openDetails(entry) {
@@ -333,6 +363,7 @@
     app.querySelectorAll('[data-history]').forEach(function(b){b.onclick=function(){historyPage+=b.dataset.history==='next'?1:-1;render();};});
     bindPractice();
     var file=document.getElementById('import-file');if(file)file.onchange=function(){importFile(file.files[0]);};
+    var endpoint=document.getElementById('vocab-ai-endpoint');if(endpoint){var saveEndpoint=document.getElementById('save-vocab-ai-endpoint');saveEndpoint.onclick=function(){A.setEndpoint(endpoint.value);notice(A.getEndpoint()?'AI评分地址已保存。':'已清除 AI评分地址。');render();};}
   }
   function action(a,scopeBook) {
     if(['select','words','mistakes','report'].indexOf(a)>=0){go(a);return;}
@@ -342,7 +373,7 @@
     if(a==='pause'){if(storageFailed){notice('刚才的记录未能保存，请重试后再退出。',true);return;}go('select');notice('进度和草稿已保存，明天可接着学。');return;}
     if(a==='reset'){
       if(!confirm('重置单词学习？这会清空本机的单词进度、错词与训练设置，回到 Unit 1 和默认混考。建议先导出备份。'))return;
-      try{var initial={revision:db.revision+1,prefs:E.defaults(D),events:[],session:null,updatedAt:Date.now()};localStorage.setItem(KEY,JSON.stringify(initial));db=initial;loadFailed=false;storageFailed=false;go('select');notice('单词学习已重置：Unit 1 · 听、读、写、用混考。');}catch(err){notice('重置未成功，记录仍保留。',true);}return;
+      try{var initial={revision:db.revision+1,prefs:E.defaults(D),events:[],session:null,updatedAt:Date.now()};localStorage.setItem(KEY,JSON.stringify(initial));A.setEndpoint('');db=initial;loadFailed=false;storageFailed=false;go('select');notice('单词学习已重置：Unit 1 · 默认混考。');}catch(err){notice('重置未成功，记录仍保留。',true);}return;
     }
     if(a==='all-units'||a==='clear-units'){if(change(function(n){D.books.forEach(function(b){if(n.prefs.books.includes(b.id)&&(!scopeBook||scopeBook===b.id))n.prefs.units[b.id]=a==='all-units'?b.units.map(function(u){return u.id;}):[];});})){render();if(pickerOpen)openPicker();}return;}
     if(a==='uncertain-compose'){answer('uncertain',db.session.draft);return;}

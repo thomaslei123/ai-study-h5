@@ -6,13 +6,13 @@ const D=JSON.parse(JSON.stringify(ctx.window.VOCAB_DATA)),X=JSON.parse(JSON.stri
 test('every word in every book has application and two-turn speaking practice',()=>{
   for(const e of D.entries){const ex=E.exercise(e,X);assert.ok(ex.sentence||ex.type==='compose',e.id);const d=E.dialogue(e,X);assert.equal(d.turns.length,2);assert.ok(d.turns.every(t=>t.partner&&t.instruction));}
   const p={...E.defaults(D),batch:'all'},s=E.makeSession(D.entries,p,'normal',[],X);
-  assert.equal(s.tasks.length,D.entries.length*6);assert.equal(s.roundEnd,s.tasks.length);assert.equal(s.roundEnds.length,1);
+  assert.equal(s.tasks.length,D.entries.length*7);assert.equal(s.roundEnd,s.tasks.length);assert.equal(s.roundEnds.length,1);
   assert.equal(new Set(s.tasks.map(t=>t.entryId+':'+t.skill)).size,s.tasks.length);
 });
 test('all-words mode respects selection and filters in every mode, survives reload and handles an empty scope',()=>{
   const p={...E.defaults(D),batch:'all',books:['junior-688'],units:{'junior-688':[2]},extras:false};
   const words=E.selection(D,p);assert.equal(words.length,21);
-  for(const mode of Object.keys(E.MODES)){const s=E.makeSession(words,{...p,mode},'normal',[],X);assert.equal(s.roundEnd,s.tasks.length);assert.equal(s.tasks.length,21*(mode==='mixed'?6:1));assert.equal(new Set(s.tasks.map(t=>t.entryId)).size,21);const db={prefs:{...p,mode},session:JSON.parse(JSON.stringify(s)),events:[]};E.upgrade(D,db);assert.equal(db.prefs.batch,'all');assert.equal(db.session.prefs.batch,'all');assert.deepEqual(db.session,s);}
+  for(const mode of Object.keys(E.MODES)){const s=E.makeSession(words,{...p,mode},'normal',[],X);assert.equal(s.roundEnd,s.tasks.length);assert.equal(s.tasks.length,21*(mode==='mixed'?7:1));assert.equal(new Set(s.tasks.map(t=>t.entryId)).size,21);const db={prefs:{...p,mode},session:JSON.parse(JSON.stringify(s)),events:[]};E.upgrade(D,db);assert.equal(db.prefs.batch,'all');assert.equal(db.session.prefs.batch,'all');assert.deepEqual(db.session,s);}
   assert.equal(E.makeSession([],p,'normal',[],X).tasks.length,0);
 });
 test('688 day ranges partition original numbers 1 to 688 with no gaps or overlap',()=>{

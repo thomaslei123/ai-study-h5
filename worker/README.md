@@ -39,3 +39,4 @@ npx wrangler deploy
 ## 接口
 - `POST /analyze`  body `{grade,subjectId,subjectName,textbook,images:[dataURL],question}` → `{questions,summary}`
 - `POST /chat`     body `{grade,subjectName,messages:[{role,content,images?}]}` → `{reply}`
+- `POST /vocab-score` body `{kind,targetText,meaning,partner,answer}` → `{score,passed,feedback,correction,suggestions}`。朗读题先由浏览器提供语音识别文字，录音仅在用户点击 AI 评分时随请求发送。密钥仍只在 Worker 环境变量中。

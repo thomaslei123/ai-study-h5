@@ -1,10 +1,10 @@
 /* Deterministic, DOM-free training rules. Also used by the Node tests. */
 (function (root) {
   'use strict';
-  var SKILLS = { read: '词义', listen: '听辨', write: '拼写', dictate: '听写', speak: '历史口语', aloud: '朗读', dialogue: '对话', use: '应用' };
-  var ACTIVE_SKILLS = ['listen', 'read', 'write', 'dictate', 'aloud', 'dialogue', 'use'];
+  var SKILLS = { read: '词义', listen: '听辨', write: '拼写', dictate: '听写', speak: '历史口语', aloud: '朗读', dialogue: '对话', listenDialogue: '听句对话', use: '应用' };
+  var ACTIVE_SKILLS = ['listen', 'read', 'write', 'dictate', 'aloud', 'dialogue', 'listenDialogue', 'use'];
   var BATCH_SIZES = [6, 10, 15, 20];
-  var MODES = { mixed: '混考 · 听、读、写、说、用', listen: '听 · 听音辨义', read: '辨义 · 看词选义', aloud: '读 · 朗读与回听', dialogue: '说 · 双轮口语对话', write: '写 · 看义拼写', dictate: '听写 · 听音拼写', use: '用 · 情境填空 / 造句' };
+  var MODES = { mixed: '混考 · 听、读、写、说、用', listen: '听 · 听音辨义', read: '辨义 · 看词选义', aloud: '读 · 朗读与回听', dialogue: '说 · 双轮口语对话', listenDialogue: '听句对话 · 听后作答', write: '写 · 看义拼写', dictate: '听写 · 听音拼写', use: '用 · 情境填空 / 造句' };
   var FAIL = ['wrong', 'forgot', 'hinted', 'uncertain', 'manual'];
   function normalize(s) {
     return String(s || '').normalize('NFKC').toLowerCase().replace(/[’‘]/g, "'")
@@ -78,8 +78,9 @@
         s.practiced = true;
         if (!s.firstPass) s.firstPass = ev.at;
         var date = day(ev.at); if (s.days.indexOf(date) < 0) s.days.push(date);
-        if (s.weak && s.days.length >= 3 && ev.at - s.firstPass >= 7*86400000) { s.weak = false; s.due = null; }
-        else if (s.weak) s.due = reviewDate(ev.at, true);
+        // A fresh independent correct answer clears the review item immediately.
+        // Hinted answers remain in FAIL and therefore still keep the item weak.
+        if (s.weak) { s.weak = false; s.due = null; }
       } else if (ev.result === 'self') { s.self = true; if (s.weak) s.due = reviewDate(ev.at, true); }
     });
     return out;
@@ -96,10 +97,19 @@
       {partner:'Can you give me another example from your own life?',instruction:'再用目标词说一个自己的例子；不要只重复刚才的句子。',model:'',translation:''}
     ]};
   }
+  function listenDialogue(entry, exercises) {
+    var d = dialogue(entry, exercises);
+    return {title:'听句对话 · 听后作答',turns:[{
+      partner:d.turns[0].partner,
+      instruction:'先听搭档的问题，再用自己的英文回答。回答后可交给 AI 评分。',
+      model:d.turns[0].model,
+      translation:d.turns[0].translation
+    }]};
+  }
   function mixedTasks(entries, exercises) {
     var tasks = [], lastSkill = null;
     var queue = entries.map(function(e, i) { return { entry:e, order:i, stage:0, last:-100,
-      skills: ['listen','write','read','aloud','use','dialogue'] }; });
+      skills: ['listen','write','read','aloud','use','dialogue','listenDialogue'] }; });
     while (queue.some(function(q) { return q.stage < q.skills.length; })) {
       var pending = queue.filter(function(q) { return q.stage < q.skills.length; });
       // Leave at least two other questions between appearances whenever the group allows it.
@@ -146,14 +156,14 @@
   function validateBackup(raw, data) {
     if (!raw || raw.format !== 'weekend-vocab-v1' || !Array.isArray(raw.events) || raw.events.length > 100000) throw new Error('不是有效的单词学习备份。');
     var known = new Set(data.entries.map(function(e){return e.id;})), ids = new Set();
-    var allowed = FAIL.concat(['correct','self','pending']);
+    var allowed = FAIL.concat(['correct','self','pending','ai_pass','ai_review']);
     raw.events.forEach(function (e) {
-      if (!e || typeof e.id !== 'string' || e.id.length > 150 || ids.has(e.id) || !known.has(e.entryId) || !SKILLS[e.skill] || allowed.indexOf(e.result)<0 || !Number.isFinite(e.at) || e.at<0 || e.at>Date.now()+86400000 || typeof e.answer!=='string' || e.answer.length>2000) throw new Error('备份记录不完整、重复或包含尚未导入的教材。');
+      if (!e || typeof e.id !== 'string' || e.id.length > 150 || ids.has(e.id) || !known.has(e.entryId) || !SKILLS[e.skill] || allowed.indexOf(e.result)<0 || !Number.isFinite(e.at) || e.at<0 || e.at>Date.now()+86400000 || typeof e.answer!=='string' || e.answer.length>2000 || (e.aiScore!==undefined && (!Number.isFinite(e.aiScore) || e.aiScore<0 || e.aiScore>100))) throw new Error('备份记录不完整、重复或包含尚未导入的教材。');
       ids.add(e.id);
     });
-    return raw.events.map(function(e){return {id:e.id,entryId:e.entryId,skill:e.skill,result:e.result,at:e.at,answer:e.answer,source:e.source==='self'?'self':'rule'};});
+    return raw.events.map(function(e){var out={id:e.id,entryId:e.entryId,skill:e.skill,result:e.result,at:e.at,answer:e.answer,source:e.source==='self'?'self':'rule'};if(e.aiScore!==undefined){out.aiScore=e.aiScore;out.aiPassed=!!e.aiPassed;out.aiFeedback=typeof e.aiFeedback==='string'?e.aiFeedback.slice(0,1000):'';out.aiKind=typeof e.aiKind==='string'?e.aiKind.slice(0,50):'';}return out;});
   }
-  var api = { SKILLS:SKILLS, ACTIVE_SKILLS:ACTIVE_SKILLS, BATCH_SIZES:BATCH_SIZES, normalizeBatch:normalizeBatch, MODES:MODES, upgrade:upgrade, mixedTasks:mixedTasks, exercise:exercise, batchSize:batchSize, dialogue:dialogue, roundEnd:roundEnd, FAIL:FAIL, uid:uid, normalize:normalize, shuffle:shuffle, defaults:defaults, selection:selection,
+  var api = { SKILLS:SKILLS, ACTIVE_SKILLS:ACTIVE_SKILLS, BATCH_SIZES:BATCH_SIZES, normalizeBatch:normalizeBatch, MODES:MODES, upgrade:upgrade, mixedTasks:mixedTasks, exercise:exercise, batchSize:batchSize, dialogue:dialogue, listenDialogue:listenDialogue, roundEnd:roundEnd, FAIL:FAIL, uid:uid, normalize:normalize, shuffle:shuffle, defaults:defaults, selection:selection,
     check:check, day:day, reviewDate:reviewDate, states:states, makeSession:makeSession, validateBackup:validateBackup };
   root.VocabEngine = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

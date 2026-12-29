@@ -3,6 +3,7 @@
  * 路由：
  *   POST /analyze  拍照判题（GLM 视觉，关思考）-> {questions, summary}
  *   POST /chat     对话答疑（带图走 GLM 视觉 / 纯文字走 DeepSeek）-> {reply}
+ *   POST /vocab-score  单词朗读、造句和听句对话评分（密钥仅在 Worker）
  * 逻辑移植自原微信云函数 aiAnalyze / aiChat（含「关思考」加速、判题/辅导提示词）。
  */
 
@@ -13,10 +14,11 @@ export default {
     try {
       if (request.method === 'POST' && url.pathname === '/analyze') return cors(await analyze(request, env));
       if (request.method === 'POST' && url.pathname === '/chat') return cors(await chat(request, env));
+      if (request.method === 'POST' && url.pathname === '/vocab-score') return cors(await vocabScore(request, env));
     } catch (e) {
       return cors(json({ error: String(e && e.message || e) }, 500));
     }
-    return cors(new Response('AI 课辅代理运行中。POST /analyze 或 /chat。', { status: 200 }));
+    return cors(new Response('AI 课辅代理运行中。POST /analyze、/chat 或 /vocab-score。', { status: 200 }));
   }
 };
 
@@ -27,6 +29,63 @@ function cors(resp) {
   h.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
   h.set('Access-Control-Allow-Headers', 'Content-Type');
   return new Response(resp.body, { status: resp.status, headers: h });
+}
+
+/* ---------- /vocab-score 单词口语与应用评分 ---------- */
+async function vocabScore(request, env) {
+  const c = conf(env);
+  const body = await request.json();
+  const kind = ['pronunciation', 'sentence', 'dialogue', 'listenDialogue'].indexOf(body.kind) >= 0 ? body.kind : 'sentence';
+  const target = String(body.targetText || body.target || '').slice(0, 500);
+  const answer = String(body.answer || body.transcript || '').slice(0, 2000);
+  const meaning = String(body.meaning || '').slice(0, 500);
+  const partner = String(body.partner || '').slice(0, 1000);
+  if (!answer) return json({ error: '没有收到学生答案或识别文字' }, 400);
+  const sys = vocabScoreSystem(kind);
+  const user = [
+    '目标词/句：' + target,
+    '中文提示：' + meaning,
+    partner ? '对方听到的句子：' + partner : '',
+    '学生答案或语音识别文字：' + answer,
+    '请只返回 JSON。'
+  ].filter(Boolean).join('\n');
+  const order = pickOrder(body.model, false, c);
+  if (!order.length) return json({ error: '后端未配置可用的 AI 模型密钥' }, 500);
+  let lastErr;
+  for (let i = 0; i < order.length; i++) {
+    try {
+      const text = order[i] === 'claude'
+        ? await callClaude(c, sys, [{ role: 'user', content: user }], 1200)
+        : order[i] === 'glm'
+          ? pick(await callGLM(c, [{ role: 'system', content: sys }, { role: 'user', content: user }], 0.2, 1200))
+          : pick(await callDeepSeek(c, [{ role: 'system', content: sys }, { role: 'user', content: user }]));
+      const raw = parseJSON(text);
+      const score = Math.max(0, Math.min(100, Math.round(Number(raw.score) || 0)));
+      return json({
+        kind: kind, score: score, passed: score >= 70,
+        feedback: String(raw.feedback || raw.comment || '请根据提示再练一次。').slice(0, 1000),
+        correction: String(raw.correction || raw.correctedSentence || '').slice(0, 1000),
+        transcript: answer,
+        suggestions: Array.isArray(raw.suggestions) ? raw.suggestions.map(String).slice(0, 5) : []
+      });
+    } catch (e) { lastErr = e; console.log('[vocab-score] ' + order[i] + ' 失败，回退：' + (e && e.message || e)); }
+  }
+  return json({ error: String(lastErr && lastErr.message || 'AI 评分失败') }, 502);
+}
+
+function vocabScoreSystem(kind) {
+  const focus = kind === 'pronunciation'
+    ? '这是朗读评分。当前输入是浏览器语音识别出的文字，按目标词/句的完整度、词形、词序和明显表达错误评分。不要声称测得声学音准，也不要因口音直接判错。'
+    : kind === 'sentence'
+      ? '这是单词造句评分。判断目标词使用是否合适、句子是否完整、语法和语义是否自然，并给出可直接修改的句子。'
+      : '这是英语口语对话评分。判断回答是否回应了对方、是否使用自然完整的英文、语法和语义是否合理。';
+  return [
+    '你是初中英语老师，面向八年级学生。',
+    focus,
+    '评分范围 0 到 100。70 分及以上 passed=true。',
+    'feedback 用中文简短说明，correction 给出修改后的英文句子，没有必要时留空，suggestions 是最多 3 条中文建议。',
+    '只输出 JSON：{"score":整数,"passed":布尔值,"feedback":"...","correction":"...","suggestions":["..."]}'
+  ].join('\n');
 }
 function json(obj, status) {
   return new Response(JSON.stringify(obj), { status: status || 200, headers: { 'Content-Type': 'application/json' } });
