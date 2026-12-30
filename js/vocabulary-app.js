@@ -113,7 +113,7 @@
     }else{
       D.books.filter(function(b){return db.prefs.books.includes(b.id);}).forEach(function(b){
         h+='<div class="picker-subhead"><b>'+esc(b.grade+' · '+b.volume)+'</b><div><button class="link" data-action="all-units" data-scope-book="'+b.id+'">全选</button><button class="link" data-action="clear-units" data-scope-book="'+b.id+'">清空</button></div></div>';
-        if(b.id==='junior-688')h+='<div class="toolbar" style="margin:0 0 12px"><label for="pdf-range">按原 PDF 编号（1–688）</label><input id="pdf-range" type="text" style="min-width:100px;width:130px;font-size:16px" placeholder="例如 20-50" value="'+(db.prefs.pdfRange?esc(db.prefs.pdfRange.join('-')):'')+'"><button class="primary" id="apply-range">使用范围</button><small id="range-note" role="status">选择 Day 可切回按天练习</small></div>';
+        if(b.id==='junior-688')h+='<div class="toolbar" style="margin:0 0 12px"><label for="pdf-range">688 词 · 自选范围（1–688）</label><input id="pdf-range" type="text" style="min-width:100px;width:130px;font-size:16px" placeholder="例如 20-50" value="'+(db.prefs.pdfRange?esc(db.prefs.pdfRange.join('-')):'')+'"><button class="primary" id="apply-range">使用范围</button><small id="range-note" role="status">选择 Day 可切回按天练习</small></div>';
         h+='<div class="unit-grid">';
         b.units.forEach(function(u){var checked=(db.prefs.units[b.id]||[]).includes(u.id);h+='<label class="unit'+(checked?' checked':'')+'"><input type="checkbox" data-unit="'+u.id+'" data-unit-book="'+b.id+'" '+(checked?'checked':'')+'><span><strong>'+esc(unitLabel(b.id,u.id))+'</strong><b>'+esc(u.title)+'</b></span></label>';});h+='</div>';
       });
@@ -129,6 +129,12 @@
     dialog.addEventListener('cancel',function(ev){ev.preventDefault();closePicker();});
     var field=dialog.querySelector('#pdf-range');
     if(field){
+      var body=dialog.querySelector('.picker-body');
+      body.before(field.parentElement);
+      dialog.style.display='flex';
+      dialog.style.flexDirection='column';
+      body.style.minHeight='0';
+      field.parentElement.style.flexShrink='0';
       field.oninput=function(){
         var m=field.value.normalize('NFKC').trim().match(/^([0-9]{1,3}) *[-–—至~] *([0-9]{1,3})$/);
         var valid=m&&+m[1]>=1&&+m[2]<=688&&+m[1]<=+m[2];
