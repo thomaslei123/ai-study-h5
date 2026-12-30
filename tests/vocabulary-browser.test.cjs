@@ -336,3 +336,14 @@ test('denied or delayed microphone permission does not advance or leave a live m
   await page.evaluate(()=>{navigator.mediaDevices.getUserMedia=()=>new Promise(r=>{window.resolveMic=r;});});await page.locator('#record-start').click();await page.locator('[data-action="pause"]').click();
   await page.evaluate(()=>{window.trackStopped=false;resolveMic({getTracks:()=>[{stop(){window.trackStopped=true;}}]});});await page.waitForFunction(()=>window.trackStopped);
 });
+test('iPad PDF range spans days, persists and switches back to Day',async t=>{
+ const p=await pageFor(t);p.setDefaultTimeout(3000);await p.setViewportSize({width:820,height:1180});
+ await p.locator('[data-action="open-picker"]').click();await p.locator('[data-picker-tab="books"]').click();
+ await p.locator('[data-book="junior-688"]').check();await p.locator('[data-book="pep-g8-up-eight-units"]').uncheck();
+ await p.locator('[data-picker-tab="units"]').click();
+ await p.fill('#pdf-range','50-20');await p.click('#apply-range');assert.ok(await p.isVisible('#pdf-range'));
+ await p.fill('#pdf-range','20-50');await p.click('#apply-range');await p.reload();
+ assert.match(await p.innerText('.scope-panel'),/20–50/);
+ await p.uncheck('#extras');await p.selectOption('#batch','all');assert.equal(await p.innerText('.round-numbers strong'),'31');
+ await p.click('[data-action="open-picker"]');await p.check('[data-unit="2"]');await p.click('.picker-footer button');assert.equal(await p.innerText('.round-numbers strong'),'21');
+});

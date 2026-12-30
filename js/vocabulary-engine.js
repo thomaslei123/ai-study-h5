@@ -44,12 +44,14 @@
     if (!books.length) books = [data.books[0]];
     var result = [];
     books.forEach(function (book) {
+      var range=book.id==="junior-688" && prefs.pdfRange;
       var selected = (prefs.units[book.id] || []).filter(function (id) { return book.units.some(function (u) { return u.id === id; }); });
       if (!selected.length) selected = [book.defaultUnit || book.units[0].id];
       book.units.forEach(function (unit) {
-        if (selected.indexOf(unit.id) < 0) return;
+        if (!range && selected.indexOf(unit.id) < 0) return;
         data.entries.filter(function (e) { return e.bookId === book.id && e.unit === unit.id; })
           .sort(function (a, b) { return a.order - b.order; }).forEach(function (e) {
+            if(range && (e.sourceNumber<range[0]||e.sourceNumber>range[1]))return;
             if (includeAll || ((!e.extra || prefs.extras) && (!prefs.core || e.core))) result.push(e);
           });
       });

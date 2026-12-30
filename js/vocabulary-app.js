@@ -38,10 +38,12 @@
     var b=D.books.find(function(b){return b.id===bookId;}),u=b&&b.units.find(function(u){return u.id===unit;});
     return (u&&u.label || 'Unit '+unit)+(u&&u.sourceStart?' · 原PDF第 '+u.sourceStart+'–'+u.sourceEnd+' 词':'');
   }
+  function rangeLabel(p){var r=p.pdfRange;return "原PDF第 "+r[0]+"–"+r[1]+" 词 · "+(r[1]-r[0]+1)+" 个主词";}
   function scopeText(prefs) {
+    prefs=prefs||db.prefs;
     var list=E.selection(D,prefs || db.prefs,true), seen={};
-    return list.filter(function(e){var key=e.bookId+e.unit;if(seen[key])return false;seen[key]=true;return true;})
-      .map(function(e){var b=D.books.find(function(b){return b.id===e.bookId;});return b.grade+b.volume+' · '+unitLabel(e.bookId,e.unit);}).join('、');
+    return list.filter(function(e){var key=e.bookId+(prefs.pdfRange&&e.bookId==="junior-688"?"range":e.unit);if(seen[key])return false;seen[key]=true;return true;})
+      .map(function(e){var b=D.books.find(function(b){return b.id===e.bookId;});return b.grade+b.volume+' · '+(prefs.pdfRange&&e.bookId==='junior-688'?rangeLabel(prefs):unitLabel(e.bookId,e.unit));}).join('、');
   }
   function countWeak() { return Object.values(E.states(db.events)).filter(function(s){return s.weak && E.ACTIVE_SKILLS.includes(s.skill);}); }
   db.prefs.audio=window.VocabAudio.preferences(db.prefs.audio);
@@ -80,10 +82,12 @@
     var selected=E.selection(D,prefs,true),seen={},groups=[];
     selected.forEach(function(e){var key=e.bookId+':'+e.unit;if(seen[key])return;seen[key]=true;
       var book=D.books.find(function(b){return b.id===e.bookId;}),unit=book.units.find(function(u){return u.id===e.unit;});
-      groups.push({book:book,unit:unit});});
+      if(book.id==='junior-688'&&prefs.pdfRange){
+         if(!groups.some(function(g){return g.book===book;}))groups.unshift({book:book,unit:{title:''},range:true});
+       }else groups.push({book:book,unit:unit});});
     var books=D.books.filter(function(b){return prefs.books.includes(b.id);});
     var title=books.length===1?books[0].grade+' · '+books[0].volume:books.length+' 册教材 · '+groups.length+' 个单元';
-    return '<div class="scope-book">'+esc(title)+'</div><div class="scope-units">'+groups.slice(0,3).map(function(g){return '<span>'+esc((books.length>1?g.book.grade+g.book.volume+' ':'')+unitLabel(g.book.id,g.unit.id))+' <small>'+esc(g.unit.title)+'</small></span>';}).join('')+(groups.length>3?'<span>另 '+(groups.length-3)+' 个单元</span>':'')+'</div>';
+    return '<div class="scope-book">'+esc(title)+'</div><div class="scope-units">'+groups.slice(0,3).map(function(g){return '<span>'+esc((books.length>1?g.book.grade+g.book.volume+' ':'')+(g.range?rangeLabel(prefs):unitLabel(g.book.id,g.unit.id)))+' <small>'+esc(g.unit.title)+'</small></span>';}).join('')+(groups.length>3?'<span>另 '+(groups.length-3)+' 个单元</span>':'')+'</div>';
   }
   function selectView() {
     var selected=pool(false),all=pool(true),mixed=db.prefs.mode==='mixed';
@@ -108,7 +112,9 @@
       h+='</div>';
     }else{
       D.books.filter(function(b){return db.prefs.books.includes(b.id);}).forEach(function(b){
-        h+='<div class="picker-subhead"><b>'+esc(b.grade+' · '+b.volume)+'</b><div><button class="link" data-action="all-units" data-scope-book="'+b.id+'">全选</button><button class="link" data-action="clear-units" data-scope-book="'+b.id+'">清空</button></div></div><div class="unit-grid">';
+        h+='<div class="picker-subhead"><b>'+esc(b.grade+' · '+b.volume)+'</b><div><button class="link" data-action="all-units" data-scope-book="'+b.id+'">全选</button><button class="link" data-action="clear-units" data-scope-book="'+b.id+'">清空</button></div></div>';
+        if(b.id==='junior-688')h+='<div class="toolbar" style="margin:0 0 12px"><label for="pdf-range">按原 PDF 编号（1–688）</label><input id="pdf-range" type="text" style="min-width:100px;width:130px;font-size:16px" placeholder="例如 20-50" value="'+(db.prefs.pdfRange?esc(db.prefs.pdfRange.join('-')):'')+'"><button class="primary" id="apply-range">使用范围</button><small id="range-note" role="status">选择 Day 可切回按天练习</small></div>';
+        h+='<div class="unit-grid">';
         b.units.forEach(function(u){var checked=(db.prefs.units[b.id]||[]).includes(u.id);h+='<label class="unit'+(checked?' checked':'')+'"><input type="checkbox" data-unit="'+u.id+'" data-unit-book="'+b.id+'" '+(checked?'checked':'')+'><span><strong>'+esc(unitLabel(b.id,u.id))+'</strong><b>'+esc(u.title)+'</b></span></label>';});h+='</div>';
       });
     }
@@ -121,9 +127,27 @@
     dialog.querySelectorAll('[data-picker-action]').forEach(function(b){b.onclick=closePicker;});
     dialog.querySelectorAll('[data-picker-tab]').forEach(function(b){b.onclick=function(){pickerTab=b.dataset.pickerTab;openPicker();};});
     dialog.addEventListener('cancel',function(ev){ev.preventDefault();closePicker();});
+    var field=dialog.querySelector('#pdf-range');
+    if(field){
+      field.oninput=function(){
+        var m=field.value.normalize('NFKC').trim().match(/^([0-9]{1,3}) *[-–—至~] *([0-9]{1,3})$/);
+        var valid=m&&+m[1]>=1&&+m[2]<=688&&+m[1]<=+m[2];
+        field.setCustomValidity(valid||!field.value.trim()?'':'请输入 1 到 688 之间的范围，起点不能大于终点');
+        dialog.querySelector('#range-note').textContent=valid?(+m[2]-m[1]+1)+' 个主词，含首尾':field.validationMessage||'未选天数时默认 Day 1';
+        field.range=valid?[+m[1],+m[2]]:null;
+      };
+      field.oninput();
+      field.onkeydown=function(ev){if(ev.key==='Enter')closePicker();};
+      dialog.querySelector('#apply-range').onclick=closePicker;
+    }
     dialog.showModal();
   }
   function closePicker() {
+    var field=document.getElementById('pdf-range');
+    if(field&&field.value!==field.defaultValue){
+      if(!field.reportValidity())return;
+      if(!change(function(n){n.prefs.pdfRange=field.range;if(field.range)n.prefs.units['junior-688']=[];}))return;
+    }
     pickerOpen=false;var dialog=document.getElementById('scope-dialog');if(dialog){dialog.close();dialog.remove();}
     render();document.querySelector('[data-action="open-picker"]')?.focus();
   }
@@ -133,7 +157,7 @@
       var restored=false;if(change(function(n){if(b.checked&&D.books.find(function(book){return book.id===b.dataset.book;}).defaultExtras)n.prefs.extras=true;n.prefs.books=b.checked?n.prefs.books.concat(b.dataset.book):n.prefs.books.filter(function(id){return id!==b.dataset.book;});if(!n.prefs.books.length){n.prefs.books=[D.books[0].id];restored=true;}})){render();openPicker();}
       if(restored)notice('已恢复默认教材：八年级上册。');
     };});
-    root.querySelectorAll('[data-unit]').forEach(function(b){b.onchange=function(){var unit=b.dataset.unit,book=b.dataset.unitBook;if(change(function(n){var a=n.prefs.units[book]||[];n.prefs.units[book]=b.checked?a.concat(Number(unit)):a.filter(function(v){return v!==Number(unit);});})){render();openPicker();document.querySelector('[data-unit="'+unit+'"][data-unit-book="'+book+'"]')?.focus();}};});
+    root.querySelectorAll('[data-unit]').forEach(function(b){b.onchange=function(){var unit=b.dataset.unit,book=b.dataset.unitBook;if(change(function(n){if(book==="junior-688")delete n.prefs.pdfRange;var a=n.prefs.units[book]||[];n.prefs.units[book]=b.checked?a.concat(Number(unit)):a.filter(function(v){return v!==Number(unit);});})){render();openPicker();document.querySelector('[data-unit="'+unit+'"][data-unit-book="'+book+'"]')?.focus();}};});
   }
   function paginated(list, card) {
     var size=window.innerWidth<600?2:4,total=Math.max(1,Math.ceil(list.length/size));listPage=Math.min(listPage,total-1);
@@ -383,7 +407,7 @@
       if(!confirm('重置单词学习？这会清空本机的单词进度、错词与训练设置，回到 Unit 1 和默认混考。建议先导出备份。'))return;
       try{var initial={revision:db.revision+1,prefs:E.defaults(D),events:[],session:null,updatedAt:Date.now()};localStorage.setItem(KEY,JSON.stringify(initial));A.setEndpoint('');db=initial;loadFailed=false;storageFailed=false;go('select');notice('单词学习已重置：Unit 1 · 默认混考。');}catch(err){notice('重置未成功，记录仍保留。',true);}return;
     }
-    if(a==='all-units'||a==='clear-units'){if(change(function(n){D.books.forEach(function(b){if(n.prefs.books.includes(b.id)&&(!scopeBook||scopeBook===b.id))n.prefs.units[b.id]=a==='all-units'?b.units.map(function(u){return u.id;}):[];});})){render();if(pickerOpen)openPicker();}return;}
+    if(a==='all-units'||a==='clear-units'){if(change(function(n){if(scopeBook==='junior-688')delete n.prefs.pdfRange;D.books.forEach(function(b){if(n.prefs.books.includes(b.id)&&(!scopeBook||scopeBook===b.id))n.prefs.units[b.id]=a==='all-units'?b.units.map(function(u){return u.id;}):[];});})){render();if(pickerOpen)openPicker();}return;}
     if(a==='uncertain-compose'){answer('uncertain',db.session.draft);return;}
     if(a==='forgot'){answer('forgot','');return;}
     if(a==='hint') {
